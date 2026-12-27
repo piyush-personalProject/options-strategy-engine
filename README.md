@@ -33,7 +33,7 @@ python bridge/server.py
 ```
 
 Open http://127.0.0.1:8765 in your browser. Stop the server with `Ctrl+C`.
-Expected tests: `17/17 checks passed` and 5 Python adapter tests.
+Expected tests: `18/18 checks passed` and 5 Python adapter tests.
 
 To update an existing Mac checkout:
 
@@ -101,4 +101,15 @@ per-structure delta multiplied by contracts. Hedge shares are
 `-round(total delta)`: positive delta means sell shares, negative delta means
 buy shares. UI also shows hedge notional (`abs(hedge shares) x spot`) and
 residual delta after rounding. This is an instruction only; no shares are traded.
-Gamma rebalance bands and hedge simulation are later phases.
+Hedge simulation is a later phase.
+
+
+## Gamma rebalance (Phase 2)
+
+Gamma estimates how fast delta changes when spot moves. Total gamma is
+per-structure gamma multiplied by contracts. Delta drift for a 1% spot move is
+`total gamma x spot x 1%`. Rebalance band is
+`max(10 shares, abs(delta drift for 1% move))`. UI tells user to rebalance the
+share hedge when live delta drifts beyond that band. If a 1% move changes delta
+by at least 25 shares, engine warns high gamma: hedge becomes stale quickly,
+especially near expiry or at-the-money.

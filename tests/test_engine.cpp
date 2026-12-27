@@ -47,5 +47,6 @@ int main(){
     auto autoBear=autoRecommend(bull,down,chain,downDecision);
     ok(downDecision.view==View::Bearish && downDecision.target<bull.spot && !autoBear.empty() && autoBear[0].delta<0);
     ok(recs[0].hedgeShares==-static_cast<int>(std::llround(recs[0].delta*recs[0].contracts)) && std::abs(recs[0].residualDelta)<=0.5 && recs[0].hedgeNotional==std::abs(recs[0].hedgeShares)*bull.spot);
+    ok(recs[0].rebalanceBandShares>=10 && std::abs(recs[0].deltaDrift1Pct-recs[0].gamma*recs[0].contracts*bull.spot*0.01)<1e-9);
     std::cout<<checks<<"/"<<checks<<" checks passed\n";
 }

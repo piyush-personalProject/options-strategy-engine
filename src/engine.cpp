@@ -113,7 +113,7 @@ void score(const Request& r,Recommendation& rec){
     rec.costScore=10*clamp(1-thetaBurden*10-spreadBurden*0.8,0,1);
     int expiry=rec.legs.front().quote.expiryDays;
     double expiryPenalty=expiry<r.horizonDays?12:std::max(0.0,(expiry-(r.horizonDays+35))/8.0);
-    double totalDelta=rec.delta*rec.contracts; rec.hedgeShares=static_cast<int>(std::llround(-totalDelta)); rec.hedgeNotional=std::abs(rec.hedgeShares)*r.spot; rec.residualDelta=totalDelta+rec.hedgeShares;
+    double totalDelta=rec.delta*rec.contracts; rec.hedgeShares=static_cast<int>(std::llround(-totalDelta)); rec.hedgeNotional=std::abs(rec.hedgeShares)*r.spot; rec.residualDelta=totalDelta+rec.hedgeShares; double totalGamma=rec.gamma*rec.contracts; rec.deltaDrift1Pct=totalGamma*r.spot*0.01; rec.rebalanceBandShares=std::max(10.0,std::abs(rec.deltaDrift1Pct));
     rec.score=clamp(rec.payoffScore+rec.breakevenScore+rec.ivScore+rec.liquidityScore+rec.greeksScore+rec.costScore-expiryPenalty,0,100);
     rec.reasons.push_back("Score "+fmt(rec.score,0)+"/100: payoff "+fmt(rec.payoffScore,0)+", breakeven "+fmt(rec.breakevenScore,0)+", IV "+fmt(rec.ivScore,0)+", liquidity "+fmt(rec.liquidityScore,0));
     if(spread && r.ivPercentile>=60) rec.reasons.push_back("Spread sells expensive IV instead of paying full premium");
@@ -121,6 +121,7 @@ void score(const Request& r,Recommendation& rec){
     if(expiry<r.horizonDays) rec.warnings.push_back("Expiry is before your horizon");
     if(r.ivPercentile>=75 && !spread) rec.warnings.push_back("High IV: premium and IV-crush risk are elevated");
     if(std::abs(rec.theta)>rec.maxLoss*0.025) rec.warnings.push_back("Theta decay is material versus max loss");
+    if(std::abs(rec.deltaDrift1Pct)>=25) rec.warnings.push_back("High gamma: delta hedge becomes stale quickly; rebalance after small spot moves");
     for(auto const& l:rec.legs) if(l.quote.volume<50){ rec.warnings.push_back("Low volume today (premarket?): check live spread before any order"); break; }
     for(auto const& l:rec.legs) if(l.quote.volume<50) { rec.warnings.push_back("Low option volume; check live liquidity"); break; }
     rec.warnings.push_back("Use a limit order near mid; do not chase");
