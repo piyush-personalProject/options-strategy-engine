@@ -8,7 +8,7 @@ static std::string esc(std::string s){ std::string o; for(char c:s){ if(c=='"')o
 static std::string num(double x){ if(std::isinf(x)) return "null"; std::ostringstream o;o<<x;return o.str(); }
 int main(){
     Request r{"DEMO",100,View::Bullish,30,110,1000,50,Risk::Balanced}; SignalMetrics sig; bool autoMode=false;
-    std::vector<OptionQuote> chain; std::string line;
+    std::vector<OptionQuote> chain; std::vector<double> path; double hedgeCostPerShare=0.01; std::string line;
     while(std::getline(std::cin,line)){
         std::istringstream in(line); std::string k; if(!(in>>k)) continue;
         if(k=="ticker") in>>r.ticker;
@@ -22,6 +22,8 @@ int main(){
         else if(k=="view"){ std::string v;in>>v; r.view=v=="bearish"?View::Bearish:v=="bigmove"?View::BigMove:v=="range"?View::Range:View::Bullish; }
         else if(k=="risk"){ std::string v;in>>v; r.risk=v=="conservative"?Risk::Conservative:v=="aggressive"?Risk::Aggressive:Risk::Balanced; }
         else if(k=="auto") autoMode=true;
+        else if(k=="path"){ double x; while(in>>x) path.push_back(x); }
+        else if(k=="hedgeCostPerShare") in>>hedgeCostPerShare;
         else if(k=="signal") in>>sig.return5d>>sig.return20d>>sig.sma20Distance>>sig.sma50Distance>>sig.rsi14>>sig.realizedVol20>>sig.volumeRatio>>sig.flowAvailable;
         else if(k=="option"){
             std::string t; OptionQuote q{}; in>>t>>q.expiryDays>>q.strike>>q.bid>>q.ask>>q.delta>>q.gamma>>q.vega>>q.theta>>q.iv>>q.volume>>q.openInterest;
@@ -29,7 +31,7 @@ int main(){
         }
     }
     AutoDecision decision;
-    auto recs=autoMode?autoRecommend(r,sig,chain,decision,3):recommend(r,chain,3);
+    auto recs=autoMode?autoRecommend(r,sig,chain,decision,3,path,hedgeCostPerShare):recommend(r,chain,3,path,hedgeCostPerShare);
     std::cout<<"{\"ticker\":\""<<esc(r.ticker)<<"\"";
     if(autoMode){
         std::string view=decision.view==View::Bullish?"bullish":decision.view==View::Bearish?"bearish":decision.view==View::BigMove?"bigmove":"range";
@@ -61,6 +63,9 @@ int main(){
         for(size_t j=0;j<x.reasons.size();j++){ if(j)std::cout<<","; std::cout<<"\""<<esc(x.reasons[j])<<"\""; }
         std::cout<<"],\"warnings\":[";
         for(size_t j=0;j<x.warnings.size();j++){ if(j)std::cout<<","; std::cout<<"\""<<esc(x.warnings[j])<<"\""; }
+        std::cout<<"],\"hedgeSimulations\":[";
+        for(size_t j=0;j<x.hedgeSimulations.size();j++){ auto const& h=x.hedgeSimulations[j]; if(j)std::cout<<",";
+            std::cout<<"{\"bandName\":\""<<esc(h.bandName)<<"\",\"bandShares\":"<<num(h.bandShares)<<",\"trades\":"<<h.trades<<",\"hedgeCost\":"<<num(h.hedgeCost)<<",\"hedgedPnl\":"<<num(h.hedgedPnl)<<",\"unhedgedPnl\":"<<num(h.unhedgedPnl)<<",\"worstDailyPnl\":"<<num(h.worstDailyPnl)<<",\"pnlStdDev\":"<<num(h.pnlStdDev)<<"}"; }
         std::cout<<"]}";
     }
     std::cout<<"]}\n";

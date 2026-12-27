@@ -49,5 +49,7 @@ int main(){
     ok(recs[0].hedgeShares==-static_cast<int>(std::llround(recs[0].delta*recs[0].contracts)) && std::abs(recs[0].residualDelta)<=0.5 && recs[0].hedgeNotional==std::abs(recs[0].hedgeShares)*bull.spot);
     ok(recs[0].rebalanceBandShares>=10 && std::abs(recs[0].deltaDrift1Pct-recs[0].gamma*recs[0].contracts*bull.spot*0.01)<1e-9);
     ok(!recs[0].vegaRegime.empty() && !recs[0].thetaRegime.empty() && recs[0].totalVega==recs[0].vega*recs[0].contracts && recs[0].totalTheta==recs[0].theta*recs[0].contracts);
+    auto sims=recommend(bull,chain,3,{180,185,178,190,182,195,188,200});
+    ok(!sims.empty() && sims[0].hedgeSimulations.size()==3 && sims[0].hedgeSimulations[0].trades>=sims[0].hedgeSimulations[2].trades && sims[0].hedgeSimulations[1].hedgeCost>=0);
     std::cout<<checks<<"/"<<checks<<" checks passed\n";
 }

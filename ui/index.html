@@ -127,6 +127,7 @@ async function runBenchmark(){
    <p><b>Mid PnL $${x.pnl.toFixed(0)}</b> (${x.returnOnMaxLossPct.toFixed(1)}% on max loss) ·
    <b>Conservative PnL $${x.conservativePnl.toFixed(0)}</b> (${x.conservativeReturnOnMaxLossPct.toFixed(1)}%) · ${x.contracts} contract(s)</p>
    <p>${x.legs.map(l=>`${l.action} ${l.strike} ${l.type} ${l.expiryDays}DTE @ ${l.mid.toFixed(2)}`).join(' · ')}</p>
+   ${x.hedgeSimulations&&x.hedgeSimulations.length?`<p><b>Hedge simulation:</b> ${x.hedgeSimulations.map(h=>`${h.bandName} band ±${h.bandShares.toFixed(0)}: hedged $${h.hedgedPnl.toFixed(0)} vs unhedged $${h.unhedgedPnl.toFixed(0)}, ${h.trades} trades, cost $${h.hedgeCost.toFixed(0)}, worst day $${h.worstDailyPnl.toFixed(0)}, daily σ $${h.pnlStdDev.toFixed(0)}`).join(' · ')}</p>`:''}
    <p class="muted">Benchmark marks: ${x.exitMarks.map(m=>m.exitMark.toFixed(2)+' ('+m.method+')').join(', ')}</p></section>`).join('');
  }catch(e){out.innerHTML=`<p class="warn">${e.message}</p>`;}
 }

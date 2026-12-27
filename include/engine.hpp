@@ -19,13 +19,14 @@ struct Request {
 };
 struct Leg { OptionQuote quote; int quantity; }; // +1 long, -1 short
 struct Scenario { double spot{}; double profit{}; }; // expiry profit per structure
+struct HedgeSimulation { std::string bandName; double bandShares{}; int trades{}; double hedgeCost{}; double hedgedPnl{}; double unhedgedPnl{}; double worstDailyPnl{}; double pnlStdDev{}; };
 struct Recommendation {
     std::string strategy; std::vector<Leg> legs; int contracts{};
     double netDebit{}; double maxLoss{}; double maxProfit{}; bool unlimitedProfit{};
     std::vector<double> breakevens; double targetProfit{}; std::vector<Scenario> scenarios; double delta{}; double gamma{}; double vega{}; double theta{}; int hedgeShares{}; double hedgeNotional{}; double residualDelta{}; double rebalanceBandShares{}; double deltaDrift1Pct{}; double totalVega{}; double totalTheta{}; std::string vegaRegime; std::string thetaRegime;
     double spreadCost{}; double score{}; double payoffScore{}; double breakevenScore{}; double ivScore{};
     double liquidityScore{}; double greeksScore{}; double costScore{};
-    std::vector<std::string> reasons; std::vector<std::string> warnings;
+    std::vector<std::string> reasons; std::vector<std::string> warnings; std::vector<HedgeSimulation> hedgeSimulations;
 };
 struct SignalMetrics {
     double return5d{}; double return20d{}; double sma20Distance{}; double sma50Distance{};
@@ -37,9 +38,9 @@ struct AutoDecision {
     double putCallVolume{}; double putCallOpenInterest{}; double expectedMovePct{};
     std::vector<std::string> reasons;
 };
-std::vector<Recommendation> recommend(const Request& request, const std::vector<OptionQuote>& chain, std::size_t limit = 3);
+std::vector<Recommendation> recommend(const Request& request, const std::vector<OptionQuote>& chain, std::size_t limit = 3, const std::vector<double>& spotPath = {}, double hedgeCostPerShare = 0.01);
 std::vector<Recommendation> autoRecommend(Request request, const SignalMetrics& signal,
                                           const std::vector<OptionQuote>& chain, AutoDecision& decision,
-                                          std::size_t limit = 3);
+                                          std::size_t limit = 3, const std::vector<double>& spotPath = {}, double hedgeCostPerShare = 0.01);
 double expiryPayoff(const Recommendation& rec, double terminalSpot); // per structure, dollars
 }

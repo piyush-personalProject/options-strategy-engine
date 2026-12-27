@@ -8,7 +8,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 from tiger_adapter import configured as tiger_configured, fetch_live_chain
 from delayed_adapter import configured as delayed_configured, fetch_chain, fetch_stock_close
 from dolthub_adapter import fetch_chain as fetch_dolthub_chain
-from market_signal import fetch_signal
+from market_signal import fetch_signal, fetch_path
 
 ROOT = Path(__file__).resolve().parents[1]
 CANDIDATES = [ROOT/'build'/'ore_cli', ROOT/'build'/'Release'/'ore_cli.exe', ROOT/'build'/'ore_cli.exe', ROOT/'build'/'Debug'/'ore_cli.exe']
@@ -27,6 +27,9 @@ def run_engine(data):
         sig=data['signal']
         lines.append('auto')
         lines.append('signal {return5d} {return20d} {sma20Distance} {sma50Distance} {rsi14} {realizedVol20} {volumeRatio} {flow}'.format(**sig,flow=1 if sig.get('flowAvailable',True) else 0))
+    if data.get('path'):
+        lines.append('path '+' '.join(str(x) for x in data['path']))
+        lines.append(f"hedgeCostPerShare {data.get('hedgeCostPerShare',0.01)}")
     for q in data['chain']:
         lines.append('option {type} {expiryDays} {strike} {bid} {ask} {delta} {gamma} {vega} {theta} {iv} {volume} {openInterest}'.format(**q))
     out = subprocess.run([str(binary)], input='\n'.join(lines), text=True, capture_output=True, timeout=10, check=True)
@@ -66,7 +69,8 @@ def backtest(data):
     entry = fetch(data['ticker'], horizon, as_of=entry_date)
     signal = fetch_signal(data['ticker'], as_of=entry_date)
     signal['flowAvailable'] = (source != 'dolthub')
-    request = {**data, 'spot': entry['spot'], 'chain': entry['chain'], 'auto': True, 'signal': signal}
+    rows=fetch_path(data['ticker'],entry_date,exit_date); path=[entry['spot']*r['close']/rows[0]['close'] for r in rows] if rows else []
+    request = {**data, 'spot': entry['spot'], 'chain': entry['chain'], 'auto': True, 'signal': signal, 'path': path}
     result = run_engine(request)
     if not result['recommendations']:
         return {'entry': entry, 'exitDate': exit_date, 'recommendations': [], 'backtest': []}
@@ -128,7 +132,8 @@ def benchmark_live(data):
     entry=fetch(data['ticker'],horizon,as_of=entry_date)
     signal=fetch_signal(data['ticker'],as_of=entry_date)
     signal['flowAvailable']=(source!='dolthub')
-    result=run_engine({**data,'spot':entry['spot'],'chain':entry['chain'],'auto':True,'signal':signal})
+    rows=fetch_path(data['ticker'],entry_date); path=[entry['spot']*r['close']/rows[0]['close'] for r in rows] if rows else []
+    result=run_engine({**data,'spot':entry['spot'],'chain':entry['chain'],'auto':True,'signal':signal,'path':path})
     if date.fromisoformat(entry['expiry']) < date.today():
         raise RuntimeError('Recommended expiry already passed; use historical backtest to expiry/exit date instead of live benchmark')
     if live_source=='tiger':

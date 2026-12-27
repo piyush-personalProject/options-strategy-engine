@@ -81,7 +81,50 @@ Recommendation build(const Request& r,std::string strategy,std::vector<Leg> legs
     for(double f:{0.8,0.9,1.0,1.1,1.2}) rec.scenarios.push_back({r.spot*f,payoff(r.spot*f)});
     return rec;
 }
-void score(const Request& r,Recommendation& rec){
+
+double bsPriceDelta(const Request& r,const OptionQuote& q,double spot,int elapsedDays,double& delta){
+    int days=std::max(q.expiryDays-elapsedDays,0);
+    if(days==0){ delta=q.type==OptionType::Call?(spot>q.strike?1:0):(spot<q.strike?-1:0); return intrinsic(q,spot); }
+    double t=days/365.0, vol=q.iv>0?q.iv:0.30;
+    double d1=(std::log(spot/q.strike)+(r.riskFreeRate-r.dividendYield+0.5*vol*vol)*t)/(vol*std::sqrt(t));
+    double d2=d1-vol*std::sqrt(t); double discQ=std::exp(-r.dividendYield*t), discR=std::exp(-r.riskFreeRate*t);
+    delta=q.type==OptionType::Call?discQ*normCdf(d1):-discQ*normCdf(-d1);
+    return q.type==OptionType::Call?spot*discQ*normCdf(d1)-q.strike*discR*normCdf(d2)
+                                   :q.strike*discR*normCdf(-d2)-spot*discQ*normCdf(-d1);
+}
+void simulateHedge(const Request& r,Recommendation& rec,const std::vector<double>& path,double costPerShare){
+    if(path.size()<2) return;
+    auto valueDelta=[&](double spot,int elapsed,double& totalDelta){
+        double v=0; totalDelta=0;
+        for(auto const& l:rec.legs){ double d=0; double px=bsPriceDelta(r,l.quote,spot,elapsed,d); v+=l.quantity*px*100; totalDelta+=l.quantity*d*100; }
+        return v*rec.contracts;
+    };
+    double d0=0; double v0=valueDelta(path[0],0,d0); d0*=rec.contracts;
+    double dend=0; double vend=valueDelta(path.back(),static_cast<int>(path.size())-1,dend);
+    double unhedged=vend-v0;
+    for(auto [name,mult] : {std::pair<std::string,double>{"Tight",0.5},{"Medium",1.0},{"Wide",2.0}}){
+        HedgeSimulation hs; hs.bandName=name; hs.bandShares=rec.rebalanceBandShares*mult; hs.unhedgedPnl=unhedged;
+        int shares=static_cast<int>(std::llround(-d0)); hs.trades=1; hs.hedgeCost=std::abs(shares)*costPerShare;
+        double prevValue=v0,totalPnl=-hs.hedgeCost; std::vector<double> daily;
+        for(size_t i=1;i<path.size();i++){
+            double delta=0; double value=valueDelta(path[i],static_cast<int>(i),delta); delta*=rec.contracts;
+            double day=(value-prevValue)+shares*(path[i]-path[i-1]);
+            if(std::abs(delta+shares)>hs.bandShares){
+                int target=static_cast<int>(std::llround(-delta)); int trade=target-shares;
+                if(trade!=0){ double c=std::abs(trade)*costPerShare; hs.hedgeCost+=c; day-=c; shares=target; hs.trades++; }
+            }
+            daily.push_back(day); totalPnl+=day; prevValue=value;
+        }
+        double unwind=std::abs(shares)*costPerShare; hs.hedgeCost+=unwind; totalPnl-=unwind;
+        hs.hedgedPnl=totalPnl;
+        hs.worstDailyPnl=daily.empty()?0:*std::min_element(daily.begin(),daily.end());
+        double mean=std::accumulate(daily.begin(),daily.end(),0.0)/std::max<size_t>(daily.size(),1);
+        double var=0; for(double x:daily) var+=(x-mean)*(x-mean);
+        hs.pnlStdDev=daily.empty()?0:std::sqrt(var/daily.size());
+        rec.hedgeSimulations.push_back(hs);
+    }
+}
+void score(const Request& r,Recommendation& rec,const std::vector<double>& path={},double hedgeCostPerShare=0.01){
     double rr=rec.unlimitedProfit?3.0:rec.maxProfit/std::max(rec.maxLoss,1.0);
     double targetRr=rec.targetProfit/std::max(rec.maxLoss,1.0);
     rec.payoffScore=15*clamp(rr/2.5,0,1)+10*clamp(targetRr/1.5,0,1);
@@ -118,6 +161,7 @@ void score(const Request& r,Recommendation& rec){
     rec.vegaRegime=rec.totalVega>10?"Long vol":rec.totalVega<-10?"Short vol":"Vol neutral";
     rec.thetaRegime=rec.totalTheta<-5?"Paying theta":rec.totalTheta>5?"Collecting theta":"Theta neutral";
     rec.score=clamp(rec.payoffScore+rec.breakevenScore+rec.ivScore+rec.liquidityScore+rec.greeksScore+rec.costScore-expiryPenalty,0,100);
+    simulateHedge(r,rec,path,hedgeCostPerShare);
     rec.reasons.push_back("Score "+fmt(rec.score,0)+"/100: payoff "+fmt(rec.payoffScore,0)+", breakeven "+fmt(rec.breakevenScore,0)+", IV "+fmt(rec.ivScore,0)+", liquidity "+fmt(rec.liquidityScore,0));
     if(spread && r.ivPercentile>=60) rec.reasons.push_back("Spread sells expensive IV instead of paying full premium");
     if(!spread && r.ivPercentile<=40) rec.reasons.push_back("Long premium is relatively cheap at this IV percentile");
@@ -138,7 +182,7 @@ void score(const Request& r,Recommendation& rec){
 }
 std::vector<Recommendation> autoRecommend(Request r,const SignalMetrics& sig,
                                           const std::vector<OptionQuote>& chain,AutoDecision& d,
-                                          std::size_t limit){
+                                          std::size_t limit,const std::vector<double>& path,double hedgeCostPerShare){
     // Option-chain metrics: ATM IV, 5% skew, put/call activity.
     double atmDist=1e100, atmIvSum=0; int atmCount=0;
     double callVol=0,putVol=0,callOi=0,putOi=0;
@@ -186,20 +230,20 @@ std::vector<Recommendation> autoRecommend(Request r,const SignalMetrics& sig,
     d.reasons.push_back("Direction score "+fmt(direction,0)+" -> "+(d.view==View::Bullish?"Bullish":d.view==View::Bearish?"Bearish":d.view==View::BigMove?"Big move":"Range"));
 
     r.view=d.view; r.target=d.target; r.ivPercentile=d.ivPercentile;
-    return recommend(r,chain,limit);
+    return recommend(r,chain,limit,path,hedgeCostPerShare);
 }
 double expiryPayoff(const Recommendation& rec,double terminalSpot){
     double v=-rec.netDebit/100.0;
     for(auto const& l:rec.legs) v+=l.quantity*intrinsic(l.quote,terminalSpot);
     return v*100;
 }
-std::vector<Recommendation> recommend(const Request& r,const std::vector<OptionQuote>& chain,std::size_t limit){
+std::vector<Recommendation> recommend(const Request& r,const std::vector<OptionQuote>& chain,std::size_t limit,const std::vector<double>& path,double hedgeCostPerShare){
     std::vector<OptionQuote> q;
     for(auto x:chain){ enrichGreeks(r,x); if(liquid(x)) q.push_back(x); }
     std::vector<Recommendation> out;
     auto add=[&](std::string name,std::vector<Leg> legs){
         auto rec=build(r,std::move(name),std::move(legs));
-        if(rec.contracts>=1 && rec.netDebit>0 && rec.spreadCost<=0.60*rec.maxLoss){ score(r,rec); out.push_back(std::move(rec)); }
+        if(rec.contracts>=1 && rec.netDebit>0 && rec.spreadCost<=0.60*rec.maxLoss){ score(r,rec,path,hedgeCostPerShare); out.push_back(std::move(rec)); }
     };
     if(r.view==View::Bullish){
         for(auto const& a:q) if(a.type==OptionType::Call){
@@ -227,7 +271,7 @@ std::vector<Recommendation> recommend(const Request& r,const std::vector<OptionQ
                // build() sizes debit structures; condor is a credit, so handle separately.
                if(rec.netDebit<0 && rec.maxLoss>0 && rec.spreadCost<=0.60*rec.maxLoss){
                    rec.contracts=static_cast<int>(std::floor(r.maxLossBudget/rec.maxLoss));
-                   if(rec.contracts>=1){ score(r,rec); out.push_back(std::move(rec)); }
+                   if(rec.contracts>=1){ score(r,rec,path,hedgeCostPerShare); out.push_back(std::move(rec)); }
                }
            }
     }

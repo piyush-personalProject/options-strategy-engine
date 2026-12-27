@@ -48,3 +48,9 @@ def fetch_signal(ticker,as_of=None):
       'rsi14':_rsi(closes),'realizedVol20':realized,
       'volumeRatio':(statistics.mean(volumes[-5:])/statistics.mean(volumes[-20:])) if statistics.mean(volumes[-20:]) else 1,
       'source':'Yahoo Finance daily history (unofficial)'}
+
+
+def fetch_path(ticker,start,end=None):
+    rows=_history(ticker.strip().upper())
+    rows=[r for r in rows if r['date']>=start and (end is None or r['date']<=end)]
+    return rows

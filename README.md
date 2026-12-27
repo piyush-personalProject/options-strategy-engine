@@ -33,7 +33,7 @@ python bridge/server.py
 ```
 
 Open http://127.0.0.1:8765 in your browser. Stop the server with `Ctrl+C`.
-Expected tests: `19/19 checks passed` and 5 Python adapter tests.
+Expected tests: `20/20 checks passed` and 5 Python adapter tests.
 
 To update an existing Mac checkout:
 
@@ -125,3 +125,16 @@ high IV proxy favours spreads and short-vega structures such as iron condor.
 Engine warns long vega at high IV proxy (IV-crush risk), short vega at low IV
 proxy (vol-expansion risk), and explains paying theta versus collecting theta
 with short-gamma risk.
+
+
+## Hedge simulation (Phase 4)
+
+Benchmark flow now replays daily underlying closes from historical entry date to
+benchmark date, or to latest close for live benchmark. C++ reprices each option
+leg with Black-Scholes at each close, holding IV constant, and delta-hedges with
+shares under Tight (0.5x), Medium (1x) and Wide (2x) gamma rebalance bands.
+Default hedge transaction cost is $0.01/share including initial hedge and final
+unwind. Output per strategy: hedged PnL, unhedged PnL, trades, hedge cost,
+worst daily PnL and daily PnL standard deviation. This shows gamma scalping
+versus theta paid and the cost of tighter rebalancing. It is a model replay,
+not actual historical option fills.
