@@ -51,7 +51,7 @@ int main(){
           <<",\"targetProfit\":"<<num(x.targetProfit)<<",\"scenarios\":["; 
         for(size_t j=0;j<x.scenarios.size();j++){ if(j)std::cout<<","; std::cout<<"{\"spot\":"<<num(x.scenarios[j].spot)<<",\"profit\":"<<num(x.scenarios[j].profit)<<"}"; }
         std::cout<<"],\"score\":"<<num(x.score)<<",\"delta\":"<<num(x.delta)<<",\"gamma\":"<<num(x.gamma)
-          <<",\"vega\":"<<num(x.vega)<<",\"theta\":"<<num(x.theta)<<",\"breakevens\":[";
+          <<",\"vega\":"<<num(x.vega)<<",\"theta\":"<<num(x.theta)<<",\"hedgeShares\":"<<x.hedgeShares<<",\"hedgeNotional\":"<<num(x.hedgeNotional)<<",\"residualDelta\":"<<num(x.residualDelta)<<",\"breakevens\":[";
         for(size_t j=0;j<x.breakevens.size();j++){ if(j)std::cout<<","; std::cout<<num(x.breakevens[j]); }
         std::cout<<"],\"legs\":[";
         for(size_t j=0;j<x.legs.size();j++){ auto const& l=x.legs[j]; if(j)std::cout<<",";

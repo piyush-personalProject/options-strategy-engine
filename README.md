@@ -33,7 +33,7 @@ python bridge/server.py
 ```
 
 Open http://127.0.0.1:8765 in your browser. Stop the server with `Ctrl+C`.
-Expected tests: `16/16 checks passed` and 5 Python adapter tests.
+Expected tests: `17/17 checks passed` and 5 Python adapter tests.
 
 To update an existing Mac checkout:
 
@@ -92,3 +92,13 @@ expiry scenarios. IV percentile is now derived as an IV-vs-realized-vol proxy in
 Educational simulation only, not financial advice.
 
 
+
+
+## Delta hedge (Phase 1)
+
+Each recommendation shows a delta-hedge instruction. Total strategy delta is
+per-structure delta multiplied by contracts. Hedge shares are
+`-round(total delta)`: positive delta means sell shares, negative delta means
+buy shares. UI also shows hedge notional (`abs(hedge shares) x spot`) and
+residual delta after rounding. This is an instruction only; no shares are traded.
+Gamma rebalance bands and hedge simulation are later phases.

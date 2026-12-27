@@ -103,6 +103,7 @@ async function runAuto(){
    Max profit ${x.unlimitedProfit?'unlimited':'$'+(x.contracts*x.maxProfit).toFixed(0)} · Breakeven ${x.breakevens.map(b=>b.toFixed(2)).join(', ')}</p>
    <p>${x.legs.map(l=>`${l.action} ${l.strike} ${l.type} ${l.expiryDays}DTE @ ${l.mid.toFixed(2)}`).join(' · ')}</p>
    <p class="muted">Delta ${x.delta.toFixed(0)} · Gamma ${x.gamma.toFixed(1)} · Vega $${x.vega.toFixed(0)}/vol pt · Theta $${x.theta.toFixed(0)}/day</p>
+   <p><b>Delta hedge:</b> ${x.hedgeShares>=0?'Buy':'Sell'} ${Math.abs(x.hedgeShares)} shares · $${x.hedgeNotional.toFixed(0)} notional · Residual delta ${x.residualDelta.toFixed(1)}</p>
    ${x.reasons.map(s=>`<p>✓ ${s}</p>`).join('')}${x.warnings.map(s=>`<p class="warn">⚠ ${s}</p>`).join('')}
   </section>`).join('');
  }catch(e){out.innerHTML=`<p class="warn">${e.message}</p>`;}
@@ -144,6 +145,7 @@ async function run(){
    <p>${x.legs.map(l=>`${l.action} ${l.strike} ${l.type} ${l.expiryDays}DTE @ ${l.mid.toFixed(2)}`).join(' · ')}</p>
    <p>Expiry profit at your target: <b>$${(x.contracts*x.targetProfit).toFixed(0)}</b> · Scenarios ${x.scenarios.map(s=>s.spot.toFixed(0)+': $'+(x.contracts*s.profit).toFixed(0)).join(' · ')}</p>
    <p class="muted">Delta ${x.delta.toFixed(0)} · Gamma ${x.gamma.toFixed(1)} · Vega $${x.vega.toFixed(0)}/vol pt · Theta $${x.theta.toFixed(0)}/day</p>
+   <p><b>Delta hedge:</b> ${x.hedgeShares>=0?'Buy':'Sell'} ${Math.abs(x.hedgeShares)} shares · $${x.hedgeNotional.toFixed(0)} notional · Residual delta ${x.residualDelta.toFixed(1)}</p>
    ${x.reasons.map(s=>`<p>✓ ${s}</p>`).join('')}${x.warnings.map(s=>`<p class="warn">⚠ ${s}</p>`).join('')}
   </section>`).join(''):'<p>No candidate passed liquidity and max-loss filters.</p>';
  }catch(e){out.innerHTML=`<p class="warn">${e.message}</p>`;}

@@ -30,7 +30,7 @@ Optional inputs only:
    `cmake --build build -j`
 8. Run C++ tests:
    `./build/ore_tests`
-   Expected: `16/16 checks passed`
+   Expected: `17/17 checks passed`
 9. Create Python environment:
    `python3 -m venv .venv`
 10. Activate it:
@@ -223,3 +223,13 @@ Benchmark date 23 Dec 2026 then marks that Iron Condor on next day chain.
 - Educational simulation only, not financial advice, no order placement.
 
 
+
+
+## Delta hedge (Phase 1)
+
+Each recommendation shows a delta-hedge instruction. Total strategy delta is
+per-structure delta multiplied by contracts. Hedge shares are
+`-round(total delta)`: positive delta means sell shares, negative delta means
+buy shares. UI also shows hedge notional (`abs(hedge shares) x spot`) and
+residual delta after rounding. This is an instruction only; no shares are traded.
+Gamma rebalance bands and hedge simulation are later phases.

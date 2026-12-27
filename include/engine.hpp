@@ -22,7 +22,7 @@ struct Scenario { double spot{}; double profit{}; }; // expiry profit per struct
 struct Recommendation {
     std::string strategy; std::vector<Leg> legs; int contracts{};
     double netDebit{}; double maxLoss{}; double maxProfit{}; bool unlimitedProfit{};
-    std::vector<double> breakevens; double targetProfit{}; std::vector<Scenario> scenarios; double delta{}; double gamma{}; double vega{}; double theta{};
+    std::vector<double> breakevens; double targetProfit{}; std::vector<Scenario> scenarios; double delta{}; double gamma{}; double vega{}; double theta{}; int hedgeShares{}; double hedgeNotional{}; double residualDelta{};
     double spreadCost{}; double score{}; double payoffScore{}; double breakevenScore{}; double ivScore{};
     double liquidityScore{}; double greeksScore{}; double costScore{};
     std::vector<std::string> reasons; std::vector<std::string> warnings;

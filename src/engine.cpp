@@ -113,6 +113,7 @@ void score(const Request& r,Recommendation& rec){
     rec.costScore=10*clamp(1-thetaBurden*10-spreadBurden*0.8,0,1);
     int expiry=rec.legs.front().quote.expiryDays;
     double expiryPenalty=expiry<r.horizonDays?12:std::max(0.0,(expiry-(r.horizonDays+35))/8.0);
+    double totalDelta=rec.delta*rec.contracts; rec.hedgeShares=static_cast<int>(std::llround(-totalDelta)); rec.hedgeNotional=std::abs(rec.hedgeShares)*r.spot; rec.residualDelta=totalDelta+rec.hedgeShares;
     rec.score=clamp(rec.payoffScore+rec.breakevenScore+rec.ivScore+rec.liquidityScore+rec.greeksScore+rec.costScore-expiryPenalty,0,100);
     rec.reasons.push_back("Score "+fmt(rec.score,0)+"/100: payoff "+fmt(rec.payoffScore,0)+", breakeven "+fmt(rec.breakevenScore,0)+", IV "+fmt(rec.ivScore,0)+", liquidity "+fmt(rec.liquidityScore,0));
     if(spread && r.ivPercentile>=60) rec.reasons.push_back("Spread sells expensive IV instead of paying full premium");

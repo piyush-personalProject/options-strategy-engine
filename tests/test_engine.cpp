@@ -46,5 +46,6 @@ int main(){
     AutoDecision downDecision; SignalMetrics down{-0.03,-0.12,-0.04,-0.06,38,0.35,1.2,true};
     auto autoBear=autoRecommend(bull,down,chain,downDecision);
     ok(downDecision.view==View::Bearish && downDecision.target<bull.spot && !autoBear.empty() && autoBear[0].delta<0);
+    ok(recs[0].hedgeShares==-static_cast<int>(std::llround(recs[0].delta*recs[0].contracts)) && std::abs(recs[0].residualDelta)<=0.5 && recs[0].hedgeNotional==std::abs(recs[0].hedgeShares)*bull.spot);
     std::cout<<checks<<"/"<<checks<<" checks passed\n";
 }
