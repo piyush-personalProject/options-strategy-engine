@@ -7,20 +7,22 @@ input,select{width:100%;box-sizing:border-box;margin:5px 0 12px;padding:10px;bor
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}button{background:#2563eb;color:white;border:0;border-radius:9px;padding:12px 18px;font-weight:700;cursor:pointer}
 table{width:100%;border-collapse:collapse;font-size:13px}th,td{padding:5px;border-bottom:1px solid #334155}td input,td select{margin:0;padding:6px}
 .rec{border-left:5px solid #22c55e}.score{font-size:28px;font-weight:800;color:#4ade80}.muted{color:#94a3b8}.warn{color:#fbbf24}
+.stepper{display:flex;gap:8px;flex-wrap:wrap;margin:18px 0}.stepper button{background:#1e293b;border:1px solid #475569;color:#e2e8f0;padding:10px 14px}.stepper button.done{background:#14532d;border-color:#22c55e}.chip{display:inline-block;padding:4px 10px;border-radius:999px;background:#334155;margin:2px;font-size:13px}.chip.good{background:#14532d}.chip.bad{background:#7f1d1d}.chip.warnchip{background:#713f12}.big{font-size:22px;font-weight:800}.summary{background:#0b1220;border:1px solid #334155;border-radius:10px;padding:10px;margin-top:10px}details{margin-top:10px}summary{cursor:pointer;color:#93c5fd;font-weight:700}.actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}.actions button{flex:1;min-width:180px}@media(max-width:700px){main{padding:14px}.score{font-size:22px}}
 </style></head><body><main>
-<h1>Options Strategy Engine</h1><p class="muted">Enter ticker only. Engine reads underlying trend + option chain and recommends. Pure quant C++20 · No AI · Simulation only</p>
-<section class="card"><h2>Shared settings</h2><p class="muted">Set once at top. Scanner, Analyzer and Benchmark all use same historical date, benchmark date, source, horizon, budget and risk. Benchmark date blank = compare with live market data.</p><div class="grid">
-<label>Historical date<input id="asOf" type="date"></label><label>Benchmark date (blank = live)<input id="exitDate" type="date"></label><label>Historical source<select id="backtestSource"><option value="dolthub" selected>DoltHub free EOD (no token)</option><option value="marketdata">MarketData delayed/historical</option></select></label><label>Live benchmark source<select id="liveSource"><option value="tiger" selected>Tiger live</option><option value="marketdata">MarketData delayed/current</option></select></label><label>Horizon days<input id="horizonDays" type="number" value="30"></label><label>Max loss $<input id="maxLossBudget" type="number" value="1000"></label><label>Risk<select id="risk"><option>conservative</option><option selected>balanced</option><option>aggressive</option></select></label><label>Fee / contract / leg $<input id="feePerContract" type="number" step="0.01" value="0"></label></div></section>
-<section class="card"><h2>Scanner — Recommended Buys</h2><p class="muted">Scans watchlist activity and ranks candidates. Activity score is attention, not buy quality. Uses Shared settings at top; blank historical date uses live source.</p>
+<h1>Options Strategy Engine</h1><p class="muted">E2E workflow: Settings → Scanner → Analyzer → Benchmark → Hedge Advisor. Pure quant C++20 · No AI · Simulation only</p>
+<nav class="stepper"><button id="step1" onclick="goStep('settingsSection')">1 Settings</button><button id="step2" onclick="goStep('scannerSection')">2 Scanner</button><button id="step3" onclick="goStep('analyzerSection')">3 Analyzer</button><button id="step4" onclick="goStep('benchmarkSection')">4 Benchmark</button><button id="step5" onclick="goStep('hedgeSection')">5 Hedge Advisor</button></nav>
+<section class="card" id="settingsSection"><h2>Step 1 · Shared settings</h2><p class="muted">Set once at top. Scanner, Analyzer and Benchmark all use same historical date, benchmark date, source, horizon, budget and risk. Benchmark date blank = compare with live market data.</p><div class="grid">
+<label>Historical date<input id="asOf" type="date"></label><label>Benchmark date (blank = live)<input id="exitDate" type="date"></label><label>Historical source<select id="backtestSource"><option value="dolthub" selected>DoltHub free EOD (no token)</option><option value="marketdata">MarketData delayed/historical</option></select></label><label>Live benchmark source<select id="liveSource"><option value="tiger" selected>Tiger live</option><option value="marketdata">MarketData delayed/current</option></select></label><label>Horizon days<input id="horizonDays" type="number" value="30"></label><label>Max loss $<input id="maxLossBudget" type="number" value="1000"></label><label>Risk<select id="risk"><option>conservative</option><option selected>balanced</option><option>aggressive</option></select></label><label>Fee / contract / leg $<input id="feePerContract" type="number" step="0.01" value="0"></label></div><div class="summary" id="settingsSummary"></div></section>
+<section class="card" id="scannerSection"><h2>Step 2 · Scanner — Recommended Buys</h2> — Recommended Buys</h2><p class="muted">Scans watchlist activity and ranks candidates. Activity score is attention, not buy quality. Uses Shared settings at top; blank historical date uses live source.</p>
 <p class="muted"><b>Score legend:</b> Activity = attention ranking · Direction = bullish/bearish strength, thresholds ±25 · Confidence = heuristic, not probability · Strategy Score = structure quality versus alternatives.</p><label>Watchlist tickers<input id="watchlist" value="NVDA, AAPL, TSLA, AMD, SMCI, TQQQ, SOXL"></label>
 <p><button onclick="runScanner()">Scan watchlist</button></p><div id="scannerOut"></div></section>
-<section class="card" id="analyzerSection"><h2>Analyzer — Ticker recommendation</h2><p class="muted">No view, target or IV percentile input needed. Optional risk budget only.</p><div class="grid">
+<section class="card" id="analyzerSection"><h2>Step 3 · Analyzer — Ticker recommendation</h2><p class="muted">No view, target or IV percentile input needed. Optional risk budget only.</p><div class="grid">
 <label>Ticker<input id="ticker" value="NVDA"></label><label>Spot (auto)<input id="spot" type="number" value="180" readonly></label>
 <label>Manual view override<select id="view"><option value="bullish">Bullish</option><option value="bearish">Bearish</option><option value="bigmove">Big move</option><option value="range">Range</option></select></label>
 <label>Manual target override<input id="target" type="number" value="198"></label>
 <label>Manual IV percentile override<input id="ivPercentile" type="number" value="80"></label>
 </div></section>
-<section class="card"><h2>Benchmark returns + Option chain</h2><div class="grid">
+<section class="card" id="benchmarkSection"><h2>Step 4 · Benchmark returns</h2><div class="grid">
 
 
 
@@ -29,17 +31,17 @@ table{width:100%;border-collapse:collapse;font-size:13px}th,td{padding:5px;borde
 <button onclick="loadDoltHub()">Load DoltHub free EOD</button>
 <button onclick="loadDelayed()">Load MarketData delayed / historical</button>
 <span id="tigerStatus" class="muted"></span></p>
-<p class="muted">Benchmark: pick historical date. Add benchmark date to compare returns on that date; leave benchmark date blank to compare with live market data.</p><div style="overflow:auto"><table><thead><tr>
+<p class="muted">Benchmark: pick historical date. Add benchmark date to compare returns on that date; leave benchmark date blank to compare with live market data.</p><details><summary>Advanced: editable option chain / manual override</summary><div style="overflow:auto"><table><thead><tr>
 <th>Type</th><th>DTE</th><th>Strike</th><th>Bid</th><th>Ask</th><th>Delta</th><th>Gamma</th><th>Vega</th><th>Theta</th><th>IV</th><th>Volume</th><th>OI</th><th></th>
-</tr></thead><tbody id="chain"></tbody></table></div><p><button onclick="addRow()">Add option</button></p></section>
-<section class="card"><h2>Hedge Advisor — existing position</h2><p class="muted">Enter current portfolio Greeks. Delta in shares, gamma per $1, vega $/vol point, theta $/day.</p><div class="grid">
+</tr></thead><tbody id="chain"></tbody></table></div><p><button onclick="addRow()">Add option</button></p></details></section>
+<section class="card" id="hedgeSection"><h2>Step 5 · Hedge Advisor — existing position</h2><p class="muted">Enter current portfolio Greeks. Delta in shares, gamma per $1, vega $/vol point, theta $/day.</p><div class="grid">
 <label>Spot<input id="hSpot" type="number" value="100"></label><label>Delta<input id="hDelta" type="number" value="420"></label>
 <label>Gamma<input id="hGamma" type="number" step="any" value="18"></label><label>Vega<input id="hVega" type="number" value="950"></label>
 <label>Theta/day<input id="hTheta" type="number" value="-310"></label><label>Delta band<input id="hDeltaBand" type="number" value="100"></label>
 <label>Vega limit<input id="hVegaLimit" type="number" value="700"></label><label>Theta limit<input id="hThetaLimit" type="number" value="250"></label>
 <label>Cost bps<input id="hCostBps" type="number" value="5"></label></div>
 <p><button onclick="runHedgeAdvisor()">Get hedge advice</button></p><div id="hedgeOut"></div></section>
-<button onclick="run()">Manual override: get top 3</button><div id="out"></div>
+<details><summary>Advanced manual override</summary><p><button onclick="run()">Manual override: get top 3</button></p></details><div id="out"></div>
 </main><script>
 const preset=[['call',45,170,12.8,13,.68,.014,.16,-.09,.43,5000,20000],['call',45,180,6.8,7,.52,.018,.18,-.10,.42,6000,22000],
 ['call',45,190,3,3.2,.34,.016,.16,-.09,.41,4500,18000],['call',45,200,1.1,1.25,.18,.010,.12,-.06,.40,4000,15000],
@@ -52,7 +54,16 @@ function addRow(v=['call',45,180,1,1.1,.5,.018,.18,-.1,.42,1000,5000]){
  `<td><button onclick="this.closest('tr').remove()">×</button></td>`;
  document.getElementById('chain').appendChild(tr);
 }
-preset.forEach(addRow);
+preset.forEach(addRow); updateSettingsSummary();
+function goStep(id){document.getElementById(id).scrollIntoView({behavior:'smooth'});}
+function markDone(id){document.getElementById(id).classList.add('done');}
+function updateSettingsSummary(){
+ const el=document.getElementById('settingsSummary'); if(!el) return;
+ el.textContent=`${asOf.value?('Historical '+asOf.value):'Live'} → ${exitDate.value?('Benchmark '+exitDate.value):'Live benchmark'} · ${backtestSource.value} / ${liveSource.value} · ${horizonDays.value}d · $${maxLossBudget.value} max loss · ${risk.value} · Fee $${feePerContract.value}`;
+ markDone('step1');
+}
+['asOf','exitDate','backtestSource','liveSource','horizonDays','maxLossBudget','risk','feePerContract'].forEach(id=>document.addEventListener('change',e=>{if(e.target.id===id)updateSettingsSummary();}));
+function viewChip(v){return `<span class="chip ${v==='bearish'?'bad':v==='bullish'?'good':v==='range'?'warnchip':''}">${v.toUpperCase()}</span>`;}
 function exactStrategy(x){return x.exactStrategy||x.strategy;}
 function legsText(x){return x.legs.map(l=>`${l.action} ${l.strike} ${l.type} ${l.expiryDays}DTE @ ${l.mid.toFixed(2)}`).join(' · ');}
 function scoreBreakdown(x){
@@ -81,11 +92,11 @@ async function runScanner(){
  const out=document.getElementById('scannerOut'); out.innerHTML='<p>Scanning watchlist… DoltHub first load per ticker/date can take about 1 minute.</p>';
  const body={tickers:watchlist.value,horizonDays:+horizonDays.value,maxLossBudget:+maxLossBudget.value,risk:risk.value,entryDate:asOf.value||null,source:backtestSource.value,liveSource:liveSource.value};
  try{const r=await fetch('/api/scanner',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const data=await r.json();if(data.error)throw new Error(data.error);
- out.innerHTML=`<p class="muted">${data.note}</p>`+data.results.map((x,i)=>`<section class="card rec"><div class="score">#${i+1} ${x.ticker} · Activity ${x.activityScore.toFixed(0)}/100</div>
+ markDone('step2'); out.innerHTML=`<p class="muted">${data.note}</p>`+data.results.map((x,i)=>`<section class="card rec"><div class="score">#${i+1} ${x.ticker}</div><p><span class="chip good">Activity ${x.activityScore.toFixed(0)}/100</span>${viewChip(x.decision.view)}<span class="chip">Confidence ${x.decision.confidence.toFixed(0)}%</span><span class="chip">Direction ${x.decision.directionScore.toFixed(0)}</span></p>
  <p>Spot $${x.spot.toFixed(2)} · View <b>${x.decision.view}</b> · Confidence ${x.decision.confidence.toFixed(0)}% · Direction ${x.decision.directionScore.toFixed(0)} · ATM IV ${(x.decision.atmIv*100).toFixed(1)}% · Expected move ${(x.decision.expectedMovePct*100).toFixed(1)}%</p>
  <p class="muted">5d ${(x.signal.return5d*100).toFixed(1)}% · 20d ${(x.signal.return20d*100).toFixed(1)}% · Volume ratio ${x.signal.volumeRatio.toFixed(2)} · Realized vol ${(x.signal.realizedVol20*100).toFixed(1)}% · Put/call volume ${x.decision.putCallVolume?x.decision.putCallVolume.toFixed(2):'n/a'}</p>
  <p>${x.topRecommendation?`Top structure: <b>${x.topRecommendation.strategy}</b> · Score ${x.topRecommendation.score.toFixed(0)}/100 · Max loss $${(x.topRecommendation.contracts*x.topRecommendation.maxLoss).toFixed(0)}`:'No structure passed filters'}</p>
- <p><button onclick="openInAnalyzer('${x.ticker}')">Open in Analyzer</button></p></section>`).join('')
+ <p class="actions"><button onclick="openInAnalyzer('${x.ticker}')">Open in Analyzer</button></p></section>`).join('')
  +data.errors.map(e=>`<p class="warn">${e.ticker}: ${e.error}</p>`).join('');
  }catch(e){out.innerHTML=`<p class="warn">${e.message}</p>`;}
 }
@@ -93,7 +104,7 @@ async function runHedgeAdvisor(){
  const out=document.getElementById('hedgeOut'); out.innerHTML='<p>Calculating hedge advice…</p>';
  const body={spot:+hSpot.value,delta:+hDelta.value,gamma:+hGamma.value,vega:+hVega.value,theta:+hTheta.value,deltaBand:+hDeltaBand.value,vegaLimit:+hVegaLimit.value,thetaLimit:+hThetaLimit.value,costBps:+hCostBps.value};
  try{const r=await fetch('/api/hedge-advice',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const data=await r.json();if(data.error)throw new Error(data.error);
- out.innerHTML=data.advice.map((a,i)=>`<section class="card rec"><div class="score">#${i+1} ${a.action}</div>
+ markDone('step5'); out.innerHTML=data.advice.map((a,i)=>`<section class="card rec"><div class="score">#${i+1} ${a.action}</div>
  <p><b>Quantity:</b> ${a.quantity.toFixed(a.quantity%1?1:0)} ${a.unit} · <b>Estimated cost:</b> $${a.estimatedCost.toFixed(0)} · Severity ${a.severity.toFixed(2)}x</p>
  <p>${a.reason}</p><p class="muted">Greeks before Δ ${a.before.delta.toFixed(0)} Γ ${a.before.gamma.toFixed(1)} Vega $${a.before.vega.toFixed(0)} Θ $${a.before.theta.toFixed(0)}/day → after Δ ${a.after.delta.toFixed(0)} Γ ${a.after.gamma.toFixed(1)} Vega $${a.after.vega.toFixed(0)} Θ $${a.after.theta.toFixed(0)}/day</p>
  <p class="muted">Scenario PnL after action: ${a.scenarios.map(x=>x.spot.toFixed(0)+': $'+x.profit.toFixed(0)).join(' · ')}</p></section>`).join('');
@@ -147,7 +158,7 @@ function syncDecisionFields(data){
 function decisionCard(data){ const signal=data.signal;
  if(!data.decision) return '';
  const d=data.decision;
- return `<section class="card"><h2>Engine decision: ${d.view.toUpperCase()} · confidence ${d.confidence.toFixed(0)}%</h2>
+ return `<section class="card"><h2>Analyzer decision ${viewChip(d.view)}</h2><p><span class="chip">Confidence ${d.confidence.toFixed(0)}%</span><span class="chip">Direction ${d.directionScore.toFixed(0)}</span><span class="chip">Activity ${d.activityScore.toFixed(0)}/100</span></p>
  <p>Direction score ${d.directionScore.toFixed(0)} · Target ${d.target.toFixed(2)} · Expected move ±${(d.expectedMovePct*100).toFixed(1)}% · ATM IV ${(d.atmIv*100).toFixed(1)}% · IV percentile proxy ${d.ivPercentile.toFixed(0)}</p>
  ${decisionDetails(d,signal)}${d.reasons.map(x=>`<p>✓ ${x}</p>`).join('')}</section>`;
 }
@@ -161,7 +172,7 @@ async function runAuto(){
   document.getElementById('spot').value=data.spot; syncDecisionFields(data);
   document.getElementById('chain').innerHTML='';
   data.chain.forEach(q=>addRow([q.type,q.expiryDays,q.strike,q.bid,q.ask,q.delta,q.gamma,q.vega,q.theta,q.iv,q.volume,q.openInterest]));
-  out.innerHTML=decisionCard(data)+data.recommendations.map((x,i)=>`<section class="card rec">
+  markDone('step3'); out.innerHTML=decisionCard(data)+data.recommendations.map((x,i)=>`<section class="card rec">
    <div class="score">#${i+1} ${exactStrategy(x)} · ${x.score.toFixed(0)}/100</div><p class="muted">Family: ${x.strategyFamily||""} · Defined-risk entry structure. Delta hedge below is separate risk overlay.</p>
    <p><b>${x.contracts} contract(s)</b> · Net debit $${x.netDebit.toFixed(0)} · Max loss $${(x.contracts*x.maxLoss).toFixed(0)} ·
    Max profit ${x.unlimitedProfit?'unlimited':'$'+(x.contracts*x.maxProfit).toFixed(0)} · Breakeven ${x.breakevens.map(b=>b.toFixed(2)).join(', ')}</p>
@@ -184,11 +195,11 @@ async function runBenchmark(){
   const data=await r.json(); if(data.error) throw new Error(data.error);
   document.getElementById('spot').value=data.entrySpot; syncDecisionFields(data);
   const title=data.benchmarkType==='live'?`Historical ${data.entryDate} → Live`:`Historical ${data.entryDate} → Benchmark ${data.benchmarkDate}`;
-  out.innerHTML=decisionCard(data)+`<section class="card"><h2>${title}</h2>
+  markDone('step4'); out.innerHTML=decisionCard(data)+`<section class="card"><h2>${title}</h2>
    <p>Spot ${data.entrySpot.toFixed(2)} → ${data.exitSpot.toFixed(2)} (${data.underlyingMovePct.toFixed(1)}%) · ${data.daysHeld} days held · Expiry ${data.expiry}</p>
    <p class="muted">${data.note}</p></section>`+
    data.recommendations.map((x,i)=>`<section class="card rec"><div class="score">#${i+1} ${exactStrategy(x)} · ${x.score.toFixed(0)}/100</div><p class="muted">Family: ${x.strategyFamily||""} · Defined-risk entry structure. Delta hedge below is separate risk overlay.</p>
-   <p><b>Mid PnL $${x.pnl.toFixed(0)}</b> (${x.returnOnMaxLossPct.toFixed(1)}% on max loss) ·
+   <p><span class="chip">Mid PnL $${x.pnl.toFixed(0)}</span> <span class="chip ${x.conservativePnl>=0?'good':'bad'}">Conservative PnL $${x.conservativePnl.toFixed(0)}</span></p><p><b>Mid PnL $${x.pnl.toFixed(0)}</b> (${x.returnOnMaxLossPct.toFixed(1)}% on max loss) ·
    <b>Conservative PnL $${x.conservativePnl.toFixed(0)}</b> (${x.conservativeReturnOnMaxLossPct.toFixed(1)}%) · ${x.contracts} contract(s)</p>
    <p>${legsText(x)}</p>${scoreBreakdown(x)}
    ${x.hedgeSimulations&&x.hedgeSimulations.length?`<p><b>Hedge simulation:</b> ${x.hedgeSimulations.map(h=>`${h.bandName} band ±${h.bandShares.toFixed(0)}: hedged $${h.hedgedPnl.toFixed(0)} vs unhedged $${h.unhedgedPnl.toFixed(0)}, ${h.trades} trades, cost $${h.hedgeCost.toFixed(0)}, worst day $${h.worstDailyPnl.toFixed(0)}, daily σ $${h.pnlStdDev.toFixed(0)}`).join(' · ')}</p>`:''}
