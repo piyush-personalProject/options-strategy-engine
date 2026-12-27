@@ -1,0 +1,125 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Options Strategy Engine</title>
+<style>
+body{font-family:system-ui,sans-serif;margin:0;background:#0f172a;color:#e2e8f0}main{max-width:1100px;margin:auto;padding:24px}
+.card{background:#1e293b;border:1px solid #334155;border-radius:14px;padding:18px;margin:16px 0}label{display:block;font-size:13px;color:#94a3b8}
+input,select{width:100%;box-sizing:border-box;margin:5px 0 12px;padding:10px;border-radius:8px;border:1px solid #475569;background:#0f172a;color:#fff}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}button{background:#2563eb;color:white;border:0;border-radius:9px;padding:12px 18px;font-weight:700;cursor:pointer}
+table{width:100%;border-collapse:collapse;font-size:13px}th,td{padding:5px;border-bottom:1px solid #334155}td input,td select{margin:0;padding:6px}
+.rec{border-left:5px solid #22c55e}.score{font-size:28px;font-weight:800;color:#4ade80}.muted{color:#94a3b8}.warn{color:#fbbf24}
+</style></head><body><main>
+<h1>Options Strategy Engine</h1><p class="muted">Pure quant C++20 · Manual / Tiger live / DoltHub free EOD / MarketData delayed · No AI · Simulation only</p>
+<section class="card"><h2>Analyzer input</h2><div class="grid">
+<label>Ticker<input id="ticker" value="NVDA"></label><label>Spot<input id="spot" type="number" value="180"></label>
+<label>View<select id="view"><option value="bullish">Bullish</option><option value="bearish">Bearish</option><option value="bigmove">Big move</option><option value="range">Range</option></select></label>
+<label>Horizon days<input id="horizonDays" type="number" value="30"></label><label>Target<input id="target" type="number" value="198"></label>
+<label>Max loss $<input id="maxLossBudget" type="number" value="1000"></label><label>IV percentile<input id="ivPercentile" type="number" value="80"></label>
+<label>Risk<select id="risk"><option>conservative</option><option selected>balanced</option><option>aggressive</option></select></label></div></section>
+<section class="card"><h2>Option chain</h2><div class="grid"><label>Historical date<input id="asOf" type="date"></label>
+<label>Benchmark date (blank = live)<input id="exitDate" type="date"></label>
+<label>Fee / contract / leg $<input id="feePerContract" type="number" step="0.01" value="0"></label>
+<label>Live benchmark source<select id="liveSource"><option value="tiger" selected>Tiger live</option><option value="marketdata">MarketData delayed/current</option></select></label>
+<label>Historical source<select id="backtestSource"><option value="dolthub" selected>DoltHub free EOD (no token)</option><option value="marketdata">MarketData delayed/historical</option></select></label></div>
+<p><button onclick="loadTiger()">Load Tiger live chain</button>
+<button onclick="loadDoltHub()">Load DoltHub free EOD</button>
+<button onclick="loadDelayed()">Load MarketData delayed / historical</button>
+<button onclick="runBenchmark()">Benchmark returns</button>
+<span id="tigerStatus" class="muted"></span></p>
+<p class="muted">Benchmark: pick historical date. Add benchmark date to compare returns on that date; leave benchmark date blank to compare with live market data.</p><div style="overflow:auto"><table><thead><tr>
+<th>Type</th><th>DTE</th><th>Strike</th><th>Bid</th><th>Ask</th><th>Delta</th><th>Gamma</th><th>Vega</th><th>Theta</th><th>IV</th><th>Volume</th><th>OI</th><th></th>
+</tr></thead><tbody id="chain"></tbody></table></div><p><button onclick="addRow()">Add option</button></p></section>
+<button onclick="run()">Get top 3 recommendations</button><div id="out"></div>
+</main><script>
+const preset=[['call',45,170,12.8,13,.68,.014,.16,-.09,.43,5000,20000],['call',45,180,6.8,7,.52,.018,.18,-.10,.42,6000,22000],
+['call',45,190,3,3.2,.34,.016,.16,-.09,.41,4500,18000],['call',45,200,1.1,1.25,.18,.010,.12,-.06,.40,4000,15000],
+['put',45,170,2.8,3,-.30,.016,.16,-.09,.43,3500,14000],['put',45,180,6.5,6.7,-.48,.018,.18,-.10,.42,5200,19000],
+['put',45,190,12.5,12.8,-.66,.014,.16,-.09,.42,3000,12000]];
+function addRow(v=['call',45,180,1,1.1,.5,.018,.18,-.1,.42,1000,5000]){
+ const tr=document.createElement('tr');
+ tr.innerHTML=`<td><select><option ${v[0]=='call'?'selected':''}>call</option><option ${v[0]=='put'?'selected':''}>put</option></select></td>`+
+ v.slice(1).map(x=>`<td><input type="number" step="any" value="${x}"></td>`).join('')+
+ `<td><button onclick="this.closest('tr').remove()">×</button></td>`;
+ document.getElementById('chain').appendChild(tr);
+}
+preset.forEach(addRow);
+async function loadTiger(){
+ const status=document.getElementById('tigerStatus'); status.textContent='Loading Tiger live chain…';
+ try{
+  const r=await fetch('/api/tiger/chain',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ticker:val('ticker'),horizonDays:+val('horizonDays')})});
+  const data=await r.json(); if(data.error) throw new Error(data.error);
+  document.getElementById('spot').value=data.spot;
+  document.getElementById('chain').innerHTML='';
+  data.chain.forEach(q=>addRow([q.type,q.expiryDays,q.strike,q.bid,q.ask,q.delta,q.gamma,q.vega,q.theta,q.iv,q.volume,q.openInterest]));
+  status.textContent=`${data.source} · expiry ${data.expiry} · ${data.chain.length} rows · Greeks calculated in C++ · IV percentile is still your manual input`;
+ }catch(e){status.textContent=e.message;}
+}
+const val=id=>document.getElementById(id).value;
+function fillChain(data,status){
+ document.getElementById('spot').value=data.spot;
+ document.getElementById('chain').innerHTML='';
+ data.chain.forEach(q=>addRow([q.type,q.expiryDays,q.strike,q.bid,q.ask,q.delta,q.gamma,q.vega,q.theta,q.iv,q.volume,q.openInterest]));
+ document.getElementById('tigerStatus').textContent=status;
+}
+async function loadDoltHub(){
+ const status=document.getElementById('tigerStatus'); status.textContent='Loading DoltHub EOD… first load can take ~1 minute';
+ try{
+  if(!val('asOf')) throw new Error('Pick a historical entry date for DoltHub');
+  const r=await fetch('/api/dolthub/chain',{method:'POST',headers:{'Content-Type':'application/json'},
+   body:JSON.stringify({ticker:val('ticker'),horizonDays:+val('horizonDays'),asOf:val('asOf')})});
+  const data=await r.json(); if(data.error) throw new Error(data.error);
+  fillChain(data,`${data.source} · ${data.asOf} · expiry ${data.expiry} · ${data.chain.length} rows · ${data.note}`);
+ }catch(e){status.textContent=e.message;}
+}
+async function loadDelayed(){
+ const status=document.getElementById('tigerStatus'); status.textContent='Loading delayed/historical chain…';
+ try{
+  const r=await fetch('/api/delayed/chain',{method:'POST',headers:{'Content-Type':'application/json'},
+   body:JSON.stringify({ticker:val('ticker'),horizonDays:+val('horizonDays'),asOf:val('asOf')||null})});
+  const data=await r.json(); if(data.error) throw new Error(data.error);
+  fillChain(data,`${data.source} · ${data.asOf||'current'} · expiry ${data.expiry} · ${data.chain.length} rows`);
+ }catch(e){status.textContent=e.message;}
+}
+function requestBody(){return {ticker:val('ticker'),spot:+val('spot'),view:val('view'),horizonDays:+val('horizonDays'),target:+val('target'),
+ maxLossBudget:+val('maxLossBudget'),ivPercentile:+val('ivPercentile'),risk:val('risk')};}
+async function runBenchmark(){
+ const out=document.getElementById('out');
+ const benchmarkDate=val('exitDate')||null;
+ out.innerHTML=benchmarkDate?'<p>Benchmarking historical recommendation on benchmark date…</p>':'<p>No benchmark date: benchmarking against live market data…</p>';
+ try{
+  if(!val('asOf')) throw new Error('Pick a historical date first');
+  const body={...requestBody(),entryDate:val('asOf'),benchmarkDate,feePerContract:+val('feePerContract'),source:val('backtestSource'),liveSource:val('liveSource')};
+  const r=await fetch('/api/benchmark',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  const data=await r.json(); if(data.error) throw new Error(data.error);
+  document.getElementById('spot').value=data.entrySpot;
+  const title=data.benchmarkType==='live'?`Historical ${data.entryDate} → Live`:`Historical ${data.entryDate} → Benchmark ${data.benchmarkDate}`;
+  out.innerHTML=`<section class="card"><h2>${title}</h2>
+   <p>Spot ${data.entrySpot.toFixed(2)} → ${data.exitSpot.toFixed(2)} (${data.underlyingMovePct.toFixed(1)}%) · ${data.daysHeld} days held · Expiry ${data.expiry}</p>
+   <p class="muted">${data.note}</p></section>`+
+   data.recommendations.map((x,i)=>`<section class="card rec"><div class="score">#${i+1} ${x.strategy} · ${x.score.toFixed(0)}/100</div>
+   <p><b>Mid PnL $${x.pnl.toFixed(0)}</b> (${x.returnOnMaxLossPct.toFixed(1)}% on max loss) ·
+   <b>Conservative PnL $${x.conservativePnl.toFixed(0)}</b> (${x.conservativeReturnOnMaxLossPct.toFixed(1)}%) · ${x.contracts} contract(s)</p>
+   <p>${x.legs.map(l=>`${l.action} ${l.strike} ${l.type} ${l.expiryDays}DTE @ ${l.mid.toFixed(2)}`).join(' · ')}</p>
+   <p class="muted">Benchmark marks: ${x.exitMarks.map(m=>m.exitMark.toFixed(2)+' ('+m.method+')').join(', ')}</p></section>`).join('');
+ }catch(e){out.innerHTML=`<p class="warn">${e.message}</p>`;}
+}
+async function run(){
+ const chain=[...document.querySelectorAll('#chain tr')].map(tr=>{const c=tr.querySelectorAll('select,input');
+  return {type:c[0].value,expiryDays:+c[1].value,strike:+c[2].value,bid:+c[3].value,ask:+c[4].value,delta:+c[5].value,gamma:+c[6].value,vega:+c[7].value,theta:+c[8].value,iv:+c[9].value,volume:+c[10].value,openInterest:+c[11].value};});
+ const body={ticker:val('ticker'),spot:+val('spot'),view:val('view'),horizonDays:+val('horizonDays'),target:+val('target'),
+  maxLossBudget:+val('maxLossBudget'),ivPercentile:+val('ivPercentile'),risk:val('risk'),chain};
+ const out=document.getElementById('out'); out.innerHTML='<p>Running C++ engine…</p>';
+ try{
+  const r=await fetch('/api/recommend',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  const data=await r.json(); if(data.error) throw new Error(data.error);
+  out.innerHTML=data.recommendations.length?data.recommendations.map((x,i)=>`<section class="card rec">
+   <div class="score">#${i+1} ${x.strategy} · ${x.score.toFixed(0)}/100</div>
+   <p><b>${x.contracts} contract(s)</b> · Net debit $${x.netDebit.toFixed(0)} · Max loss $${(x.contracts*x.maxLoss).toFixed(0)} ·
+   Max profit ${x.unlimitedProfit?'unlimited':'$'+(x.contracts*x.maxProfit).toFixed(0)} · Breakeven ${x.breakevens.map(b=>b.toFixed(2)).join(', ')}</p>
+   <p>${x.legs.map(l=>`${l.action} ${l.strike} ${l.type} ${l.expiryDays}DTE @ ${l.mid.toFixed(2)}`).join(' · ')}</p>
+   <p>Expiry profit at your target: <b>$${(x.contracts*x.targetProfit).toFixed(0)}</b> · Scenarios ${x.scenarios.map(s=>s.spot.toFixed(0)+': $'+(x.contracts*s.profit).toFixed(0)).join(' · ')}</p>
+   <p class="muted">Delta ${x.delta.toFixed(0)} · Gamma ${x.gamma.toFixed(1)} · Vega $${x.vega.toFixed(0)}/vol pt · Theta $${x.theta.toFixed(0)}/day</p>
+   ${x.reasons.map(s=>`<p>✓ ${s}</p>`).join('')}${x.warnings.map(s=>`<p class="warn">⚠ ${s}</p>`).join('')}
+  </section>`).join(''):'<p>No candidate passed liquidity and max-loss filters.</p>';
+ }catch(e){out.innerHTML=`<p class="warn">${e.message}</p>`;}
+}
+</script></body></html>

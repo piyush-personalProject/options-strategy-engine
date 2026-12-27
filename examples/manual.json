@@ -1,0 +1,8 @@
+{"ticker":"NVDA","spot":180,"view":"bullish","horizonDays":30,"target":198,"maxLossBudget":1000,"ivPercentile":80,"risk":"balanced","chain":[
+{"type":"call","expiryDays":45,"strike":170,"bid":12.8,"ask":13.0,"delta":0.68,"gamma":0.014,"vega":0.16,"theta":-0.09,"iv":0.43,"volume":5000,"openInterest":20000},
+{"type":"call","expiryDays":45,"strike":180,"bid":6.8,"ask":7.0,"delta":0.52,"gamma":0.018,"vega":0.18,"theta":-0.10,"iv":0.42,"volume":6000,"openInterest":22000},
+{"type":"call","expiryDays":45,"strike":190,"bid":3.0,"ask":3.2,"delta":0.34,"gamma":0.016,"vega":0.16,"theta":-0.09,"iv":0.41,"volume":4500,"openInterest":18000},
+{"type":"call","expiryDays":45,"strike":200,"bid":1.1,"ask":1.25,"delta":0.18,"gamma":0.010,"vega":0.12,"theta":-0.06,"iv":0.40,"volume":4000,"openInterest":15000},
+{"type":"put","expiryDays":45,"strike":170,"bid":2.8,"ask":3.0,"delta":-0.30,"gamma":0.016,"vega":0.16,"theta":-0.09,"iv":0.43,"volume":3500,"openInterest":14000},
+{"type":"put","expiryDays":45,"strike":180,"bid":6.5,"ask":6.7,"delta":-0.48,"gamma":0.018,"vega":0.18,"theta":-0.10,"iv":0.42,"volume":5200,"openInterest":19000},
+{"type":"put","expiryDays":45,"strike":190,"bid":12.5,"ask":12.8,"delta":-0.66,"gamma":0.014,"vega":0.16,"theta":-0.09,"iv":0.42,"volume":3000,"openInterest":12000}]}

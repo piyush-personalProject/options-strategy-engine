@@ -1,0 +1,52 @@
+#include "engine.hpp"
+#include <iostream>
+#include <sstream>
+#include <string>
+#include <cmath>
+using namespace ore;
+static std::string esc(std::string s){ std::string o; for(char c:s){ if(c=='"')o+="\\\""; else if(c=='\\')o+="\\\\"; else o+=c;} return o; }
+static std::string num(double x){ if(std::isinf(x)) return "null"; std::ostringstream o;o<<x;return o.str(); }
+int main(){
+    Request r{"DEMO",100,View::Bullish,30,110,1000,50,Risk::Balanced};
+    std::vector<OptionQuote> chain; std::string line;
+    while(std::getline(std::cin,line)){
+        std::istringstream in(line); std::string k; if(!(in>>k)) continue;
+        if(k=="ticker") in>>r.ticker;
+        else if(k=="spot") in>>r.spot;
+        else if(k=="horizon") in>>r.horizonDays;
+        else if(k=="target") in>>r.target;
+        else if(k=="maxLoss") in>>r.maxLossBudget;
+        else if(k=="ivPercentile") in>>r.ivPercentile;
+        else if(k=="riskFreeRate") in>>r.riskFreeRate;
+        else if(k=="dividendYield") in>>r.dividendYield;
+        else if(k=="view"){ std::string v;in>>v; r.view=v=="bearish"?View::Bearish:v=="bigmove"?View::BigMove:v=="range"?View::Range:View::Bullish; }
+        else if(k=="risk"){ std::string v;in>>v; r.risk=v=="conservative"?Risk::Conservative:v=="aggressive"?Risk::Aggressive:Risk::Balanced; }
+        else if(k=="option"){
+            std::string t; OptionQuote q{}; in>>t>>q.expiryDays>>q.strike>>q.bid>>q.ask>>q.delta>>q.gamma>>q.vega>>q.theta>>q.iv>>q.volume>>q.openInterest;
+            q.type=t=="put"?OptionType::Put:OptionType::Call; chain.push_back(q);
+        }
+    }
+    auto recs=recommend(r,chain,3);
+    std::cout<<"{\"ticker\":\""<<esc(r.ticker)<<"\",\"recommendations\":[";
+    for(size_t i=0;i<recs.size();i++){
+        auto const& x=recs[i]; if(i)std::cout<<",";
+        std::cout<<"{\"strategy\":\""<<esc(x.strategy)<<"\",\"contracts\":"<<x.contracts
+          <<",\"netDebit\":"<<num(x.netDebit)<<",\"maxLoss\":"<<num(x.maxLoss)
+          <<",\"maxProfit\":"<<num(x.maxProfit)<<",\"unlimitedProfit\":"<<(x.unlimitedProfit?"true":"false")
+          <<",\"targetProfit\":"<<num(x.targetProfit)<<",\"scenarios\":["; 
+        for(size_t j=0;j<x.scenarios.size();j++){ if(j)std::cout<<","; std::cout<<"{\"spot\":"<<num(x.scenarios[j].spot)<<",\"profit\":"<<num(x.scenarios[j].profit)<<"}"; }
+        std::cout<<"],\"score\":"<<num(x.score)<<",\"delta\":"<<num(x.delta)<<",\"gamma\":"<<num(x.gamma)
+          <<",\"vega\":"<<num(x.vega)<<",\"theta\":"<<num(x.theta)<<",\"breakevens\":[";
+        for(size_t j=0;j<x.breakevens.size();j++){ if(j)std::cout<<","; std::cout<<num(x.breakevens[j]); }
+        std::cout<<"],\"legs\":[";
+        for(size_t j=0;j<x.legs.size();j++){ auto const& l=x.legs[j]; if(j)std::cout<<",";
+            std::cout<<"{\"action\":\""<<(l.quantity>0?"Buy":"Sell")<<"\",\"type\":\""<<(l.quote.type==OptionType::Call?"Call":"Put")
+              <<"\",\"strike\":"<<num(l.quote.strike)<<",\"expiryDays\":"<<l.quote.expiryDays<<",\"mid\":"<<num(l.quote.mid())<<"}"; }
+        std::cout<<"],\"reasons\":[";
+        for(size_t j=0;j<x.reasons.size();j++){ if(j)std::cout<<","; std::cout<<"\""<<esc(x.reasons[j])<<"\""; }
+        std::cout<<"],\"warnings\":[";
+        for(size_t j=0;j<x.warnings.size();j++){ if(j)std::cout<<","; std::cout<<"\""<<esc(x.warnings[j])<<"\""; }
+        std::cout<<"]}";
+    }
+    std::cout<<"]}\n";
+}

@@ -1,0 +1,162 @@
+#!/usr/bin/env python3
+"""Local bridge: serves UI, calls C++ engine, Tiger live and MarketData delayed/historical adapters."""
+import json, subprocess, sys
+from datetime import date, timedelta
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).parent))
+from tiger_adapter import configured as tiger_configured, fetch_live_chain
+from delayed_adapter import configured as delayed_configured, fetch_chain, fetch_stock_close
+from dolthub_adapter import fetch_chain as fetch_dolthub_chain
+
+ROOT = Path(__file__).resolve().parents[1]
+CANDIDATES = [ROOT/'build'/'ore_cli', ROOT/'build'/'Release'/'ore_cli.exe', ROOT/'build'/'ore_cli.exe', ROOT/'build'/'Debug'/'ore_cli.exe']
+
+def exe():
+    return next((p for p in CANDIDATES if p.exists()), None)
+
+def run_engine(data):
+    binary = exe()
+    if binary is None:
+        raise RuntimeError('Build first: cmake -S . -B build && cmake --build build --config Release')
+    lines = [f"ticker {data['ticker']}", f"spot {data['spot']}", f"view {data['view']}", f"horizon {data['horizonDays']}",
+             f"target {data['target']}", f"maxLoss {data['maxLossBudget']}", f"ivPercentile {data['ivPercentile']}",
+             f"risk {data.get('risk','balanced')}"]
+    for q in data['chain']:
+        lines.append('option {type} {expiryDays} {strike} {bid} {ask} {delta} {gamma} {vega} {theta} {iv} {volume} {openInterest}'.format(**q))
+    out = subprocess.run([str(binary)], input='\n'.join(lines), text=True, capture_output=True, timeout=10, check=True)
+    return json.loads(out.stdout)
+
+def backtest(data):
+    entry_date = data['entryDate']
+    horizon = int(data.get('horizonDays', 30))
+    exit_date = data.get('benchmarkDate') or data.get('exitDate')
+    if not exit_date: raise ValueError('Benchmark date is required for historical benchmark; omit it only for live benchmark')
+    if date.fromisoformat(exit_date) <= date.fromisoformat(entry_date):
+        raise ValueError('Exit date must be after entry date')
+    if date.fromisoformat(exit_date) >= date.today():
+        raise ValueError('Exit date must be a past trading day for a completed backtest')
+    source = data.get('source','dolthub')
+    fetch = fetch_dolthub_chain if source=='dolthub' else fetch_chain
+    entry = fetch(data['ticker'], horizon, as_of=entry_date)
+    request = {**data, 'spot': entry['spot'], 'chain': entry['chain']}
+    result = run_engine(request)
+    if not result['recommendations']:
+        return {'entry': entry, 'exitDate': exit_date, 'recommendations': [], 'backtest': []}
+    # Exit chain for same expiration; if expired/unavailable, value legs intrinsically from underlying close.
+    try:
+        exit_chain = fetch(data['ticker'], horizon, as_of=exit_date, expiration=entry['expiry'])
+        exit_by_id = {q['identifier']: q for q in exit_chain['chain']}
+        exit_spot = exit_chain['spot']
+    except Exception as exc:
+        if entry['expiry'] and date.fromisoformat(exit_date) >= date.fromisoformat(entry['expiry']):
+            exit_by_id = {}
+            exit_spot = fetch_stock_close(data['ticker'], exit_date) if source!='dolthub' else (_ for _ in ()).throw(RuntimeError('DoltHub exit after expiry needs underlying close; choose exit on/before expiry'))
+        else:
+            raise RuntimeError(f'Exit chain unavailable for {exit_date}; choose an earlier fully-closed session or check plan. {exc}') from exc
+    evaluated=evaluate(entry,result,{'chain':list(exit_by_id.values())},exit_spot,float(data.get('feePerContract',0)),'benchmark chain')
+    return {'ticker': data['ticker'], 'entryDate': entry_date, 'exitDate': exit_date, 'benchmarkDate': exit_date,
+            'benchmarkType':'historical', 'entrySpot': entry['spot'], 'exitSpot': exit_spot, 'expiry': entry['expiry'],
+            'daysHeld':(date.fromisoformat(exit_date)-date.fromisoformat(entry_date)).days,
+            'underlyingMovePct':100*(exit_spot/entry['spot']-1),
+            'source': entry['source'], 'recommendations': evaluated,
+            'note': 'Historical recommendation frozen from entry-date chain, marked on benchmark date. Mid PnL optimistic; conservative PnL crosses bid/ask at entry and exit, plus fees.'}
+
+def evaluate(entry, result, exit_chain, exit_spot, fee_per_contract=0, mark_label='exit chain'):
+    entry_by_key={(q['type'],q['strike'],q['expiryDays']):q for q in entry['chain']}
+    exit_by_key={(q['type'],q['strike']):q for q in (exit_chain or {}).get('chain',[])}
+    evaluated=[]
+    for rec in result['recommendations']:
+        exit_value=exit_conservative=entry_conservative=0.0; marks=[]
+        for leg in rec['legs']:
+            sign=1 if leg['action']=='Buy' else -1
+            entry_q=entry_by_key.get((leg['type'].lower(),leg['strike'],leg['expiryDays']),{})
+            exit_q=exit_by_key.get((leg['type'].lower(),leg['strike']))
+            if exit_q:
+                mark=exit_q.get('mid',(exit_q['bid']+exit_q['ask'])/2)
+                conservative_mark=exit_q['bid'] if sign>0 else exit_q['ask']
+                method=f'{mark_label} mid'
+            else:
+                mark=conservative_mark=max(exit_spot-leg['strike'],0) if leg['type']=='Call' else max(leg['strike']-exit_spot,0)
+                method='intrinsic at exit spot'
+            entry_mark=entry_q.get('ask',leg['mid']) if sign>0 else entry_q.get('bid',leg['mid'])
+            entry_conservative += sign*entry_mark*100
+            exit_value += sign*mark*100
+            exit_conservative += sign*conservative_mark*100
+            marks.append({'identifier':entry_q.get('identifier'),'exitMark':mark,'method':method})
+        contracts=rec['contracts']; fees=contracts*len(rec['legs'])*fee_per_contract*2
+        pnl=contracts*(exit_value-rec['netDebit'])-fees
+        conservative_pnl=contracts*(exit_conservative-entry_conservative)-fees
+        evaluated.append({**rec,'exitValuePerStructure':exit_value,'pnl':pnl,
+            'conservativePnl':conservative_pnl,
+            'returnOnMaxLossPct':100*pnl/(contracts*rec['maxLoss']) if rec['maxLoss'] else 0,
+            'conservativeReturnOnMaxLossPct':100*conservative_pnl/(contracts*rec['maxLoss']) if rec['maxLoss'] else 0,
+            'exitMarks':marks})
+    return evaluated
+
+def benchmark_live(data):
+    entry_date=data['entryDate']; horizon=int(data.get('horizonDays',30))
+    source=data.get('source','dolthub'); live_source=data.get('liveSource','tiger')
+    fetch=fetch_dolthub_chain if source=='dolthub' else fetch_chain
+    entry=fetch(data['ticker'],horizon,as_of=entry_date)
+    result=run_engine({**data,'spot':entry['spot'],'chain':entry['chain']})
+    if date.fromisoformat(entry['expiry']) < date.today():
+        raise RuntimeError('Recommended expiry already passed; use historical backtest to expiry/exit date instead of live benchmark')
+    if live_source=='tiger':
+        live=fetch_live_chain(data['ticker'],horizon,expiration=entry['expiry'])
+    else:
+        live=fetch_chain(data['ticker'],horizon,as_of=None,expiration=entry['expiry'])
+    evaluated=evaluate(entry,result,live,live['spot'],float(data.get('feePerContract',0)),'live chain')
+    return {'ticker':data['ticker'],'entryDate':entry_date,'exitDate':'live','benchmarkDate':None,'benchmarkType':'live','entrySpot':entry['spot'],
+        'exitSpot':live['spot'],'expiry':entry['expiry'],'source':entry['source'],'liveSource':live['source'],
+        'daysHeld':(date.today()-date.fromisoformat(entry_date)).days,
+        'underlyingMovePct':100*(live['spot']/entry['spot']-1),
+        'recommendations':evaluated,
+        'note':'Historical recommendation frozen from entry-date chain, marked against live/delayed chain for same expiry. Mid PnL is optimistic; conservative PnL buys entry at ask/bid and exits long legs at bid, short legs at ask, plus fees. Slippage beyond spread not included.'}
+
+
+def benchmark(data):
+    if data.get('benchmarkDate') or data.get('exitDate'):
+        return backtest(data)
+    return benchmark_live(data)
+
+class H(BaseHTTPRequestHandler):
+    def send_json(self, obj, code=200):
+        body = json.dumps(obj).encode(); self.send_response(code)
+        self.send_header('Content-Type','application/json'); self.send_header('Content-Length',str(len(body))); self.end_headers(); self.wfile.write(body)
+    def read_json(self):
+        return json.loads(self.rfile.read(int(self.headers.get('Content-Length',0))))
+    def do_GET(self):
+        if self.path == '/api/status':
+            self.send_json({'tigerConfigured': tiger_configured(), 'delayedConfigured': delayed_configured()})
+        elif self.path in ('/','/index.html'):
+            body = (ROOT/'ui'/'index.html').read_bytes(); self.send_response(200)
+            self.send_header('Content-Type','text/html; charset=utf-8'); self.send_header('Content-Length',str(len(body))); self.end_headers(); self.wfile.write(body)
+        else:
+            self.send_json({'error':'not found'},404)
+    def do_POST(self):
+        try:
+            data = self.read_json()
+            if self.path == '/api/tiger/chain':
+                self.send_json(fetch_live_chain(data['ticker'], int(data.get('horizonDays',30))))
+            elif self.path == '/api/dolthub/chain':
+                self.send_json(fetch_dolthub_chain(data['ticker'], int(data.get('horizonDays',30)), as_of=data.get('asOf')))
+            elif self.path == '/api/delayed/chain':
+                self.send_json(fetch_chain(data['ticker'], int(data.get('horizonDays',30)), as_of=data.get('asOf') or None))
+            elif self.path == '/api/benchmark':
+                self.send_json(benchmark(data))
+            elif self.path == '/api/benchmark-live':
+                self.send_json(benchmark_live(data))
+            elif self.path == '/api/backtest':
+                self.send_json(backtest(data))
+            elif self.path == '/api/recommend':
+                self.send_json(run_engine(data))
+            else:
+                self.send_json({'error':'not found'},404)
+        except Exception as e:
+            self.send_json({'error':str(e)},400)
+    def log_message(self,*args): pass
+
+if __name__ == '__main__':
+    print('Options Strategy Engine: http://127.0.0.1:8765')
+    HTTPServer(('127.0.0.1',8765),H).serve_forever()

@@ -1,0 +1,187 @@
+#include "engine.hpp"
+#include <algorithm>
+#include <cmath>
+#include <limits>
+#include <numeric>
+#include <sstream>
+#include <iomanip>
+
+namespace ore {
+namespace {
+double clamp(double x,double lo,double hi){ return std::max(lo,std::min(hi,x)); }
+double normCdf(double x){ return 0.5*std::erfc(-x/std::sqrt(2.0)); }
+double normPdf(double x){ return std::exp(-0.5*x*x)/std::sqrt(2*3.141592653589793); }
+void enrichGreeks(const Request& r,OptionQuote& q){
+    if(!(q.delta==0 && q.gamma==0 && q.vega==0 && q.theta==0) || q.iv<=0 || r.spot<=0 || q.strike<=0) return;
+    double t=std::max(q.expiryDays,1)/365.0, vol=q.iv;
+    double d1=(std::log(r.spot/q.strike)+(r.riskFreeRate-r.dividendYield+0.5*vol*vol)*t)/(vol*std::sqrt(t));
+    double d2=d1-vol*std::sqrt(t);
+    double discQ=std::exp(-r.dividendYield*t), discR=std::exp(-r.riskFreeRate*t);
+    q.delta=q.type==OptionType::Call?discQ*normCdf(d1):-discQ*normCdf(-d1);
+    q.gamma=discQ*normPdf(d1)/(r.spot*vol*std::sqrt(t));
+    q.vega=r.spot*discQ*normPdf(d1)*std::sqrt(t)/100.0; // per vol point, per share
+    double common=-(r.spot*discQ*normPdf(d1)*vol)/(2*std::sqrt(t));
+    q.theta=(q.type==OptionType::Call
+        ? common-r.riskFreeRate*q.strike*discR*normCdf(d2)+r.dividendYield*r.spot*discQ*normCdf(d1)
+        : common+r.riskFreeRate*q.strike*discR*normCdf(-d2)-r.dividendYield*r.spot*discQ*normCdf(-d1))/365.0;
+}
+bool liquid(const OptionQuote& q){
+    if(q.bid<=0 || q.ask<=q.bid || q.expiryDays<=0) return false;
+    double spreadPct=(q.ask-q.bid)/q.mid();
+    // Premarket live chains often show volume=0 before the open; deep open
+    // interest is enough evidence of a tradable contract then.
+    return spreadPct<=0.25 && (q.volume>=50 || q.openInterest>=500);
+}
+double intrinsic(const OptionQuote& q,double s){
+    return q.type==OptionType::Call ? std::max(s-q.strike,0.0) : std::max(q.strike-s,0.0);
+}
+std::string fmt(double x,int p=2){ std::ostringstream o;o<<std::fixed<<std::setprecision(p)<<x;return o.str(); }
+std::string legName(const Leg& l){
+    std::ostringstream o;o<<(l.quantity>0?"Buy ":"Sell ")<<fmt(l.quote.strike,0)<<' '
+      <<(l.quote.type==OptionType::Call?"Call":"Put")<<" "<<l.quote.expiryDays<<"DTE";
+    return o.str();
+}
+Recommendation build(const Request& r,std::string strategy,std::vector<Leg> legs){
+    Recommendation rec; rec.strategy=std::move(strategy); rec.legs=std::move(legs);
+    double debitPerShare=0;
+    for(auto const& l:rec.legs){
+        debitPerShare += l.quantity*l.quote.mid();
+        rec.delta += l.quantity*l.quote.delta*100;
+        rec.gamma += l.quantity*l.quote.gamma*100;
+        rec.vega += l.quantity*l.quote.vega*100;
+        rec.theta += l.quantity*l.quote.theta*100;
+    }
+    rec.netDebit=debitPerShare*100;
+    auto payoff=[&](double s){
+        double v=-debitPerShare;
+        for(auto const& l:rec.legs) v += l.quantity*intrinsic(l.quote,s);
+        return v*100;
+    };
+    double hi=std::max(r.spot*3.0, r.target*1.5);
+    double best=-1e100, worst=1e100; double prevS=0, prevP=payoff(0);
+    worst=std::min(worst,prevP); best=std::max(best,prevP);
+    for(int i=1;i<=1200;i++){
+        double s=hi*i/1200.0, p=payoff(s);
+        best=std::max(best,p); worst=std::min(worst,p);
+        if((prevP<0 && p>=0)||(prevP>0 && p<=0)){
+            double root=prevS+(s-prevS)*(0-prevP)/(p-prevP);
+            if(rec.breakevens.empty() || std::abs(root-rec.breakevens.back())>0.25) rec.breakevens.push_back(root);
+        }
+        prevS=s; prevP=p;
+    }
+    double slope=0;
+    for(auto const& l:rec.legs) if(l.quote.type==OptionType::Call) slope+=l.quantity;
+    rec.unlimitedProfit=slope>0;
+    rec.maxProfit=rec.unlimitedProfit?std::numeric_limits<double>::infinity():best;
+    rec.maxLoss=std::max(0.0,-worst);
+    if(rec.maxLoss<=0) rec.maxLoss=std::max(rec.netDebit,1.0);
+    rec.contracts=static_cast<int>(std::floor(r.maxLossBudget/rec.maxLoss));
+    rec.targetProfit=payoff(r.target);
+    for(double f:{0.8,0.9,1.0,1.1,1.2}) rec.scenarios.push_back({r.spot*f,payoff(r.spot*f)});
+    return rec;
+}
+void score(const Request& r,Recommendation& rec){
+    double rr=rec.unlimitedProfit?3.0:rec.maxProfit/std::max(rec.maxLoss,1.0);
+    double targetRr=rec.targetProfit/std::max(rec.maxLoss,1.0);
+    rec.payoffScore=15*clamp(rr/2.5,0,1)+10*clamp(targetRr/1.5,0,1);
+    double avgIv=0; for(auto const& l:rec.legs) avgIv+=l.quote.iv; avgIv/=rec.legs.size();
+    double expected=r.spot*avgIv*std::sqrt(std::max(r.horizonDays,1)/365.0);
+    double nearest=1e100;
+    for(double b:rec.breakevens) nearest=std::min(nearest,std::abs(b-r.spot));
+    if(nearest>1e90) nearest=expected*2;
+    rec.breakevenScore=20*clamp(1.15-nearest/std::max(expected,1.0),0,1);
+    bool spread=rec.legs.size()>1;
+    double ivFit=spread ? (0.35+0.65*r.ivPercentile/100.0) : (1.0-r.ivPercentile/130.0);
+    rec.ivScore=15*clamp(ivFit,0,1);
+    double liq=0;
+    for(auto const& l:rec.legs){
+        double spreadPct=(l.quote.ask-l.quote.bid)/l.quote.mid();
+        double s=0.55*clamp(1-spreadPct/0.20,0,1)+0.25*clamp(std::log10(l.quote.volume+1)/4,0,1)
+                +0.20*clamp(std::log10(l.quote.openInterest+1)/5,0,1);
+        liq+=s;
+    }
+    rec.liquidityScore=15*liq/rec.legs.size();
+    double deltaMag=r.risk==Risk::Conservative?35:r.risk==Risk::Aggressive?55:45;
+    double desiredDelta=r.view==View::Bullish?deltaMag:r.view==View::Bearish?-deltaMag:0;
+    double deltaFit=1-clamp(std::abs(rec.delta-desiredDelta)/90.0,0,1);
+    // Range structures should be short gamma; long-vol structures long gamma.
+    double gammaFit=r.view==View::Range?clamp(-rec.gamma/2.0,0,1):clamp(rec.gamma/4.0,0,1);
+    rec.greeksScore=15*(0.7*deltaFit+0.3*gammaFit);
+    double thetaBurden=std::abs(rec.theta)/std::max(rec.maxLoss,1.0);
+    rec.costScore=10*clamp(1-thetaBurden*18,0,1);
+    int expiry=rec.legs.front().quote.expiryDays;
+    double expiryPenalty=expiry<r.horizonDays?12:std::max(0.0,(expiry-(r.horizonDays+35))/8.0);
+    rec.score=clamp(rec.payoffScore+rec.breakevenScore+rec.ivScore+rec.liquidityScore+rec.greeksScore+rec.costScore-expiryPenalty,0,100);
+    rec.reasons.push_back("Score "+fmt(rec.score,0)+"/100: payoff "+fmt(rec.payoffScore,0)+", breakeven "+fmt(rec.breakevenScore,0)+", IV "+fmt(rec.ivScore,0)+", liquidity "+fmt(rec.liquidityScore,0));
+    if(spread && r.ivPercentile>=60) rec.reasons.push_back("Spread sells expensive IV instead of paying full premium");
+    if(!spread && r.ivPercentile<=40) rec.reasons.push_back("Long premium is relatively cheap at this IV percentile");
+    if(expiry<r.horizonDays) rec.warnings.push_back("Expiry is before your horizon");
+    if(r.ivPercentile>=75 && !spread) rec.warnings.push_back("High IV: premium and IV-crush risk are elevated");
+    if(std::abs(rec.theta)>rec.maxLoss*0.025) rec.warnings.push_back("Theta decay is material versus max loss");
+    for(auto const& l:rec.legs) if(l.quote.volume<50){ rec.warnings.push_back("Low volume today (premarket?): check live spread before any order"); break; }
+    for(auto const& l:rec.legs) if(l.quote.volume<50) { rec.warnings.push_back("Low option volume; check live liquidity"); break; }
+    rec.warnings.push_back("Use a limit order near mid; do not chase");
+}
+}
+double expiryPayoff(const Recommendation& rec,double terminalSpot){
+    double v=-rec.netDebit/100.0;
+    for(auto const& l:rec.legs) v+=l.quantity*intrinsic(l.quote,terminalSpot);
+    return v*100;
+}
+std::vector<Recommendation> recommend(const Request& r,const std::vector<OptionQuote>& chain,std::size_t limit){
+    std::vector<OptionQuote> q;
+    for(auto x:chain){ enrichGreeks(r,x); if(liquid(x)) q.push_back(x); }
+    std::vector<Recommendation> out;
+    auto add=[&](std::string name,std::vector<Leg> legs){
+        auto rec=build(r,std::move(name),std::move(legs));
+        if(rec.contracts>=1 && rec.netDebit>0){ score(r,rec); out.push_back(std::move(rec)); }
+    };
+    if(r.view==View::Bullish){
+        for(auto const& a:q) if(a.type==OptionType::Call){
+            add("Long Call",{{a,1}});
+            for(auto const& b:q) if(b.type==OptionType::Call && b.expiryDays==a.expiryDays && b.strike>a.strike)
+                add("Bull Call Spread",{{a,1},{b,-1}});
+        }
+    } else if(r.view==View::Bearish){
+        for(auto const& a:q) if(a.type==OptionType::Put){
+            add("Long Put",{{a,1}});
+            for(auto const& b:q) if(b.type==OptionType::Put && b.expiryDays==a.expiryDays && b.strike<a.strike)
+                add("Bear Put Spread",{{a,1},{b,-1}});
+        }
+    } else if(r.view==View::BigMove){
+        for(auto const& c:q) if(c.type==OptionType::Call)
+            for(auto const& p:q) if(p.type==OptionType::Put && p.expiryDays==c.expiryDays && std::abs(c.strike-p.strike)<=r.spot*0.12)
+                add(c.strike==p.strike?"Long Straddle":"Long Strangle",{{c,1},{p,1}});
+    } else {
+        // Defined-risk iron condor: long wings, short inner strikes.
+        for(auto const& lp:q) if(lp.type==OptionType::Put)
+         for(auto const& sp:q) if(sp.type==OptionType::Put && sp.expiryDays==lp.expiryDays && sp.strike>lp.strike && sp.strike<r.spot)
+          for(auto const& sc:q) if(sc.type==OptionType::Call && sc.expiryDays==lp.expiryDays && sc.strike>r.spot)
+           for(auto const& lc:q) if(lc.type==OptionType::Call && lc.expiryDays==lp.expiryDays && lc.strike>sc.strike){
+               auto rec=build(r,"Iron Condor",{{lp,1},{sp,-1},{sc,-1},{lc,1}});
+               // build() sizes debit structures; condor is a credit, so handle separately.
+               if(rec.netDebit<0 && rec.maxLoss>0){
+                   rec.contracts=static_cast<int>(std::floor(r.maxLossBudget/rec.maxLoss));
+                   if(rec.contracts>=1){ score(r,rec); out.push_back(std::move(rec)); }
+               }
+           }
+    }
+    std::sort(out.begin(),out.end(),[](auto const& a,auto const& b){return a.score>b.score;});
+    // Avoid three near-identical structures: keep best per strategy first, then fill.
+    std::vector<Recommendation> picked; std::vector<std::string> seen;
+    for(auto const& rec:out) if(std::find(seen.begin(),seen.end(),rec.strategy)==seen.end()){
+        picked.push_back(rec); seen.push_back(rec.strategy); if(picked.size()==limit) return picked;
+    }
+    for(auto const& rec:out){
+        if(picked.size()==limit) break;
+        bool duplicate=false;
+        for(auto const& p:picked) if(p.strategy==rec.strategy && p.legs.size()==rec.legs.size()){
+            duplicate=true;
+            for(size_t i=0;i<p.legs.size();i++)
+                if(p.legs[i].quantity!=rec.legs[i].quantity || p.legs[i].quote.strike!=rec.legs[i].quote.strike || p.legs[i].quote.type!=rec.legs[i].quote.type) duplicate=false;
+        }
+        if(!duplicate) picked.push_back(rec);
+    }
+    return picked;
+}
+}
