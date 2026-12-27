@@ -73,9 +73,10 @@ function useAsExistingPosition(kind,index){
  const totalGamma=spot?x.deltaDrift1Pct/(spot*0.01):x.gamma*x.contracts;
  hSpot.value=spot.toFixed(2); hDelta.value=totalDelta.toFixed(1); hGamma.value=totalGamma.toFixed(3);
  hVega.value=x.totalVega.toFixed(1); hTheta.value=x.totalTheta.toFixed(1);
+ hDeltaBand.value=x.rebalanceBandShares.toFixed(0); hVegaLimit.value=50; hThetaLimit.value=25; hCostBps.value=5;
  hedgeSource.textContent=kind==='benchmark'
-  ? `Loaded from Benchmark #${index+1} ${exactStrategy(x)} · Entry ${data.entryDate} → ${data.benchmarkType==='live'?'Live':data.benchmarkDate} · Spot $${spot.toFixed(2)}`
-  : `Loaded from Analyzer #${index+1} ${exactStrategy(x)} · Spot $${spot.toFixed(2)}`;
+  ? `Loaded from Benchmark #${index+1} ${exactStrategy(x)} · Entry ${data.entryDate} → ${data.benchmarkType==='live'?'Live':data.benchmarkDate} · Spot $${spot.toFixed(2)} · Limits Δ band ${hDeltaBand.value}, Vega $${hVegaLimit.value}, Theta $${hThetaLimit.value}/day`
+  : `Loaded from Analyzer #${index+1} ${exactStrategy(x)} · Spot $${spot.toFixed(2)} · Limits Δ band ${hDeltaBand.value}, Vega $${hVegaLimit.value}, Theta $${hThetaLimit.value}/day`;
  goStep('hedgeSection'); runHedgeAdvisor();
 }
 function exactStrategy(x){return x.exactStrategy||x.strategy;}
