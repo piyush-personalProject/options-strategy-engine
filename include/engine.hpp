@@ -35,7 +35,7 @@ struct SignalMetrics {
 struct AutoDecision {
     View view{View::Range}; double confidence{}; double directionScore{};
     double target{}; double ivPercentile{}; double atmIv{}; double skew{};
-    double putCallVolume{}; double putCallOpenInterest{}; double expectedMovePct{};
+    double putCallVolume{}; double putCallOpenInterest{}; double expectedMovePct{}; double activityScore{};
     std::vector<std::string> reasons;
 };
 std::vector<Recommendation> recommend(const Request& request, const std::vector<OptionQuote>& chain, std::size_t limit = 3, const std::vector<double>& spotPath = {}, double hedgeCostPerShare = 0.01);

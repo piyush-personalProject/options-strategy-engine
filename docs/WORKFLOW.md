@@ -30,7 +30,7 @@ Optional inputs only:
    `cmake --build build -j`
 8. Run C++ tests:
    `./build/ore_tests`
-   Expected: `22/22 checks passed`
+   Expected: `23/23 checks passed`
 9. Create Python environment:
    `python3 -m venv .venv`
 10. Activate it:
@@ -282,3 +282,16 @@ move changes delta by at least 25 shares, reduce long/short vega above limit
 limit, or do nothing within limits. Each action shows quantity, reason,
 severity, estimated share-hedge cost, Greeks before/after and scenario PnL at
 spot -5%, -2%, +2%, +5% using delta/gamma approximation.
+
+
+## Scanner
+
+Scanner accepts up to 20 watchlist tickers. For each ticker it runs the same
+ticker-first auto decision and top-structure ranking, using historical
+date/source if set or live source otherwise. C++ activity score (0-100) combines
+direction strength (30), absolute 5-day move (20), volume ratio (15), realized
+volatility (15), ATM IV (10) and put/call volume imbalance (10). Results are
+ranked by activity score with view, confidence, expected move, signal metrics
+and top structure. Activity is attention, not buy quality; click Open in
+Analyzer to confirm. Earnings calendar is not included yet. DoltHub historical
+scan can be slow on first load per ticker/date, then cached.

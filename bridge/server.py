@@ -63,6 +63,26 @@ def auto_recommend(data):
     return {**result,'spot':entry['spot'],'expiry':entry['expiry'],'source':entry['source'],
             'asOf':as_of,'signal':signal,'chain':entry['chain']}
 
+def scanner(data):
+    tickers=[]
+    for raw in str(data.get('tickers','')).replace(',', ' ').split():
+        t=raw.strip().upper()
+        if t and t not in tickers: tickers.append(t)
+    if not tickers: raise ValueError('Enter at least one ticker')
+    if len(tickers)>20: raise ValueError('Scanner supports up to 20 tickers per run')
+    results=[]; errors=[]
+    for ticker in tickers:
+        try:
+            result=auto_recommend({**data,'ticker':ticker})
+            top=result['recommendations'][0] if result['recommendations'] else None
+            results.append({'ticker':ticker,'spot':result['spot'],'expiry':result['expiry'],'source':result['source'],
+                            'decision':result.get('decision'),'signal':result.get('signal'),'topRecommendation':top,
+                            'activityScore':(result.get('decision') or {}).get('activityScore',0)})
+        except Exception as exc:
+            errors.append({'ticker':ticker,'error':str(exc)})
+    results.sort(key=lambda x:x['activityScore'],reverse=True)
+    return {'results':results,'errors':errors,'note':'Activity score ranks attention, not buy quality. Click ticker to confirm in Analyzer. Earnings calendar not included yet.'}
+
 def backtest(data):
     entry_date = data['entryDate']
     horizon = int(data.get('horizonDays', 30))
@@ -187,6 +207,8 @@ class H(BaseHTTPRequestHandler):
                 self.send_json(fetch_chain(data['ticker'], int(data.get('horizonDays',30)), as_of=data.get('asOf') or None))
             elif self.path == '/api/auto-recommend':
                 self.send_json(auto_recommend(data))
+            elif self.path == '/api/scanner':
+                self.send_json(scanner(data))
             elif self.path == '/api/benchmark':
                 self.send_json(benchmark(data))
             elif self.path == '/api/benchmark-live':

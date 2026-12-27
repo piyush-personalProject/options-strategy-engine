@@ -57,7 +57,7 @@ int main(){
           <<",\"ivPercentile\":"<<num(decision.ivPercentile)<<",\"atmIv\":"<<num(decision.atmIv)
           <<",\"skew\":"<<num(decision.skew)<<",\"putCallVolume\":"<<num(decision.putCallVolume)
           <<",\"putCallOpenInterest\":"<<num(decision.putCallOpenInterest)
-          <<",\"expectedMovePct\":"<<num(decision.expectedMovePct)<<",\"reasons\":[";
+          <<",\"expectedMovePct\":"<<num(decision.expectedMovePct)<<",\"activityScore\":"<<num(decision.activityScore)<<",\"reasons\":[";
         for(size_t j=0;j<decision.reasons.size();j++){ if(j)std::cout<<","; std::cout<<"\""<<esc(decision.reasons[j])<<"\""; }
         std::cout<<"]}";
     }

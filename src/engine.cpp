@@ -219,6 +219,10 @@ std::vector<Recommendation> autoRecommend(Request r,const SignalMetrics& sig,
     else if(volRatio<0.90 && (sig.realizedVol20>0.25 || std::abs(sig.return5d)>0.04)) d.view=View::BigMove;
     else d.view=View::Range;
     d.confidence=clamp(45+std::abs(direction)*0.55,45,92);
+    double flowImbalance=d.putCallVolume>0?clamp(std::abs(std::log(d.putCallVolume)),0,1):0;
+    d.activityScore=clamp(30*clamp(std::abs(direction)/80,0,1)+20*clamp(std::abs(sig.return5d)/0.08,0,1)
+        +15*clamp((sig.volumeRatio-0.8)/1.2,0,1)+15*clamp(sig.realizedVol20/0.60,0,1)
+        +10*clamp(d.atmIv/0.60,0,1)+10*flowImbalance,0,100);
     if(d.view==View::Bullish) d.target=r.spot*(1+std::max(0.03,d.expectedMovePct*0.8));
     else if(d.view==View::Bearish) d.target=r.spot*(1-std::max(0.03,d.expectedMovePct*0.8));
     else if(d.view==View::BigMove) d.target=r.spot*(1+d.expectedMovePct);
@@ -227,6 +231,7 @@ std::vector<Recommendation> autoRecommend(Request r,const SignalMetrics& sig,
     d.reasons.push_back("Trend: 20d return "+fmt(sig.return20d*100,1)+"%, spot vs SMA20 "+fmt(sig.sma20Distance*100,1)+"%, SMA50 "+fmt(sig.sma50Distance*100,1)+"%, RSI "+fmt(sig.rsi14,0));
     d.reasons.push_back("Volatility: ATM IV "+fmt(d.atmIv*100,1)+"% vs realized vol "+fmt(sig.realizedVol20*100,1)+"%, IV percentile proxy "+fmt(d.ivPercentile,0));
     d.reasons.push_back("Option chain: skew "+fmt(d.skew*100,1)+" vol pts"+(d.putCallVolume>0?", put/call volume "+fmt(d.putCallVolume,2):", put/call flow unavailable from this source"));
+    d.reasons.push_back("Activity score "+fmt(d.activityScore,0)+"/100 from direction, 5d move, volume ratio, realized vol, ATM IV and put/call imbalance");
     d.reasons.push_back("Direction score "+fmt(direction,0)+" -> "+(d.view==View::Bullish?"Bullish":d.view==View::Bearish?"Bearish":d.view==View::BigMove?"Big move":"Range"));
 
     r.view=d.view; r.target=d.target; r.ivPercentile=d.ivPercentile;

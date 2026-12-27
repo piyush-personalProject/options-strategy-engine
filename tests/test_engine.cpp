@@ -55,5 +55,8 @@ int main(){
     ok(advice.size()==3 && advice[0].quantity==420 && advice[0].after.delta==0);
     auto calm=hedgeAdvisor({100,20,1,100,-20},{100,700,250,5});
     ok(calm.size()==1 && calm[0].action=="Do nothing");
+    AutoDecision calmDecision; SignalMetrics calmSignal{0,0,0,0,50,0.15,1.0,true};
+    autoRecommend(bull,calmSignal,chain,calmDecision);
+    ok(upDecision.activityScore>calmDecision.activityScore && upDecision.activityScore<=100);
     std::cout<<checks<<"/"<<checks<<" checks passed\n";
 }
