@@ -1,7 +1,7 @@
 # Options Strategy Engine
 
 Pure-quant C++20 Greeks-aware defined-risk options strategy ranking with historical and live benchmarking. No AI/ML/LLM, no order placement.
-Manual Analyzer, Tiger live local chain, DoltHub free EOD chain (no token), and MarketData delayed/historical chain with date-filter backtest; Scanner after that.
+Ticker-first auto recommendation, Tiger live local chain, DoltHub free EOD chain (no token), and MarketData delayed/historical chain with date-filter backtest; Scanner after that.
 
 ## What it does
 Input ticker only (optional max-loss budget/horizon/risk). Engine fetches underlying daily history
@@ -10,6 +10,50 @@ decides bullish/bearish/big-move/range in C++, derives target and IV-percentile 
 defined-risk candidates (long call/put, vertical spreads, straddle/strangle, iron condor), filters illiquid
 and spread-expensive quotes, sizes contracts from max loss, scores payoff/breakeven/IV/liquidity/Greeks/theta/spread,
 and returns top 3 with decision reasons, legs, breakevens, Greeks and warnings. Manual view/target/IV override remains secondary.
+
+## Build and test (macOS)
+
+Prerequisites: Xcode Command Line Tools, CMake and Python 3.11+.
+
+```bash
+xcode-select --install
+brew install cmake python@3.12
+git clone https://github.com/piyush-personalProject/options-strategy-engine.git
+cd options-strategy-engine
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build -j
+./build/ore_tests
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install --upgrade pip
+python -m pip install -r requirements.txt
+python -m unittest discover -s tests -p 'test_*.py' -v
+cp .env.example .env
+python bridge/server.py
+```
+
+Open http://127.0.0.1:8765 in your browser. Stop the server with `Ctrl+C`.
+Expected tests: `16/16 checks passed` and 5 Python adapter tests.
+
+To update an existing Mac checkout:
+
+```bash
+cd options-strategy-engine
+git pull
+rm -rf build
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build -j
+./build/ore_tests
+source .venv/bin/activate
+python bridge/server.py
+```
+
+macOS notes:
+- Use `python3`, not `python`, outside the virtual environment.
+- Use `cp .env.example .env`, not the Windows `copy` command.
+- Executables are `./build/ore_tests` and `./build/ore_cli`; there is no `.exe` or `build/Release/` folder with the default Makefile/Ninja generator.
+- If CMake picks an old compiler, check `clang++ --version` and `cmake --version`, then delete `build/` and configure again.
+- Tiger SDK is only needed for Tiger live data. Manual, DoltHub and MarketData flows use the Python standard library bridge.
 
 ## Build and test (Windows)
 ```powershell
@@ -21,6 +65,8 @@ copy .env.example .env
 python bridge\server.py
 ```
 Open http://127.0.0.1:8765.
+
+## Usage
 - Recommend: enter ticker, click **Recommend from ticker**. Blank historical date uses live source; historical date uses DoltHub/MarketData chain plus underlying history up to that date only.
 - DoltHub free EOD: pick a previous trading day, click **Load DoltHub free EOD**. No token. Public SQL API can take ~1 minute on first load per ticker/date, then local cache in `data/cache/dolthub/` is reused. Source is community-maintained; spot is inferred by put-call parity and volume/open interest are unavailable, so neutral liquidity is assumed.
 - MarketData delayed: leave historical entry date blank, click **Load MarketData delayed / historical**.
@@ -41,6 +87,6 @@ v0.3 audit fixes: premarket volume=0 chains with deep open interest are no longe
 filtered out (with a low-volume warning), the risk setting now changes desired
 delta (35/45/55), scoring uses expiry profit at your target, range structures are
 scored as short-gamma, and each recommendation shows target profit plus -20%..+20%
-expiry scenarios. IV percentile remains a manual input even after a Tiger load.
+expiry scenarios. IV percentile is now derived as an IV-vs-realized-vol proxy in auto mode; manual override remains available.
 
 Educational simulation only, not financial advice.
