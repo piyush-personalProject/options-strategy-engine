@@ -51,6 +51,11 @@ function addRow(v=['call',45,180,1,1.1,.5,.018,.18,-.1,.42,1000,5000]){
  document.getElementById('chain').appendChild(tr);
 }
 preset.forEach(addRow);
+async function openInAnalyzer(selectedTicker){
+ document.getElementById('ticker').value=selectedTicker;
+ window.scrollTo({top:0,behavior:'smooth'});
+ await autoRecommend();
+}
 async function runScanner(){
  const out=document.getElementById('scannerOut'); out.innerHTML='<p>Scanning watchlist… DoltHub first load per ticker/date can take about 1 minute.</p>';
  const body={tickers:watchlist.value,horizonDays:+horizonDays.value,maxLossBudget:+maxLossBudget.value,risk:risk.value,entryDate:asOf.value||null,source:backtestSource.value,liveSource:liveSource.value};
@@ -59,7 +64,7 @@ async function runScanner(){
  <p>Spot $${x.spot.toFixed(2)} · View <b>${x.decision.view}</b> · Confidence ${x.decision.confidence.toFixed(0)}% · Direction ${x.decision.directionScore.toFixed(0)} · ATM IV ${(x.decision.atmIv*100).toFixed(1)}% · Expected move ${(x.decision.expectedMovePct*100).toFixed(1)}%</p>
  <p class="muted">5d ${(x.signal.return5d*100).toFixed(1)}% · 20d ${(x.signal.return20d*100).toFixed(1)}% · Volume ratio ${x.signal.volumeRatio.toFixed(2)} · Realized vol ${(x.signal.realizedVol20*100).toFixed(1)}% · Put/call volume ${x.decision.putCallVolume?x.decision.putCallVolume.toFixed(2):'n/a'}</p>
  <p>${x.topRecommendation?`Top structure: <b>${x.topRecommendation.strategy}</b> · Score ${x.topRecommendation.score.toFixed(0)}/100 · Max loss $${(x.topRecommendation.contracts*x.topRecommendation.maxLoss).toFixed(0)}`:'No structure passed filters'}</p>
- <p><button onclick="document.getElementById('ticker').value='${x.ticker}';window.scrollTo({top:0,behavior:'smooth'})">Open in Analyzer</button></p></section>`).join('')
+ <p><button onclick="openInAnalyzer('${x.ticker}')">Open in Analyzer</button></p></section>`).join('')
  +data.errors.map(e=>`<p class="warn">${e.ticker}: ${e.error}</p>`).join('');
  }catch(e){out.innerHTML=`<p class="warn">${e.message}</p>`;}
 }
