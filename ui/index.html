@@ -104,7 +104,7 @@ async function loadTiger(){
  try{
   const r=await fetch('/api/tiger/chain',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ticker:val('ticker'),horizonDays:+val('horizonDays')})});
   const data=await r.json(); if(data.error) throw new Error(data.error);
-  document.getElementById('spot').value=data.spot;
+  document.getElementById('spot').value=data.spot; syncDecisionFields(data);
   document.getElementById('chain').innerHTML='';
   data.chain.forEach(q=>addRow([q.type,q.expiryDays,q.strike,q.bid,q.ask,q.delta,q.gamma,q.vega,q.theta,q.iv,q.volume,q.openInterest]));
   status.textContent=`${data.source} · expiry ${data.expiry} · ${data.chain.length} rows · Greeks calculated in C++ · IV percentile is still your manual input`;
@@ -138,6 +138,12 @@ async function loadDelayed(){
 }
 function requestBody(){return {ticker:val('ticker'),spot:+val('spot'),view:val('view'),horizonDays:+val('horizonDays'),target:+val('target'),
  maxLossBudget:+val('maxLossBudget'),ivPercentile:+val('ivPercentile'),risk:val('risk')};}
+function syncDecisionFields(data){
+ if(!data.decision) return;
+ document.getElementById('view').value=data.decision.view;
+ document.getElementById('target').value=data.decision.target.toFixed(2);
+ document.getElementById('ivPercentile').value=data.decision.ivPercentile.toFixed(0);
+}
 function decisionCard(data){ const signal=data.signal;
  if(!data.decision) return '';
  const d=data.decision;
@@ -152,7 +158,7 @@ async function runAuto(){
    entryDate:val('asOf')||null,source:val('backtestSource'),liveSource:val('liveSource')};
   const r=await fetch('/api/auto-recommend',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
   const data=await r.json(); if(data.error) throw new Error(data.error);
-  document.getElementById('spot').value=data.spot;
+  document.getElementById('spot').value=data.spot; syncDecisionFields(data);
   document.getElementById('chain').innerHTML='';
   data.chain.forEach(q=>addRow([q.type,q.expiryDays,q.strike,q.bid,q.ask,q.delta,q.gamma,q.vega,q.theta,q.iv,q.volume,q.openInterest]));
   out.innerHTML=decisionCard(data)+data.recommendations.map((x,i)=>`<section class="card rec">
@@ -176,7 +182,7 @@ async function runBenchmark(){
   const body={...requestBody(),entryDate:val('asOf'),benchmarkDate,feePerContract:+val('feePerContract'),source:val('backtestSource'),liveSource:val('liveSource')};
   const r=await fetch('/api/benchmark',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
   const data=await r.json(); if(data.error) throw new Error(data.error);
-  document.getElementById('spot').value=data.entrySpot;
+  document.getElementById('spot').value=data.entrySpot; syncDecisionFields(data);
   const title=data.benchmarkType==='live'?`Historical ${data.entryDate} → Live`:`Historical ${data.entryDate} → Benchmark ${data.benchmarkDate}`;
   out.innerHTML=decisionCard(data)+`<section class="card"><h2>${title}</h2>
    <p>Spot ${data.entrySpot.toFixed(2)} → ${data.exitSpot.toFixed(2)} (${data.underlyingMovePct.toFixed(1)}%) · ${data.daysHeld} days held · Expiry ${data.expiry}</p>
