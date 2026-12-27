@@ -40,7 +40,7 @@ table{width:100%;border-collapse:collapse;font-size:13px}th,td{padding:5px;borde
 <label>Theta/day<input id="hTheta" type="number" value="-310"></label><label>Delta band<input id="hDeltaBand" type="number" value="100"></label>
 <label>Vega limit<input id="hVegaLimit" type="number" value="700"></label><label>Theta limit<input id="hThetaLimit" type="number" value="250"></label>
 <label>Cost bps<input id="hCostBps" type="number" value="5"></label></div>
-<p><button onclick="runHedgeAdvisor()">Get hedge advice</button></p><div id="hedgeOut"></div></section>
+<div class="summary" id="hedgeSource">Manual existing position. Or select Analyzer/Benchmark recommendation: Use as existing position.</div><p><button onclick="runHedgeAdvisor()">Get hedge advice</button></p><div id="hedgeOut"></div></section>
 <details><summary>Advanced manual override</summary><p><button onclick="run()">Manual override: get top 3</button></p></details><div id="out"></div>
 </main><script>
 const preset=[['call',45,170,12.8,13,.68,.014,.16,-.09,.43,5000,20000],['call',45,180,6.8,7,.52,.018,.18,-.10,.42,6000,22000],
@@ -64,6 +64,20 @@ function updateSettingsSummary(){
 }
 ['asOf','exitDate','backtestSource','liveSource','horizonDays','maxLossBudget','risk','feePerContract'].forEach(id=>document.addEventListener('change',e=>{if(e.target.id===id)updateSettingsSummary();}));
 function viewChip(v){return `<span class="chip ${v==='bearish'?'bad':v==='bullish'?'good':v==='range'?'warnchip':''}">${v.toUpperCase()}</span>`;}
+let lastAnalyzer=null,lastBenchmark=null;
+function useAsExistingPosition(kind,index){
+ const data=kind==='benchmark'?lastBenchmark:lastAnalyzer; if(!data) return;
+ const x=data.recommendations[index]; if(!x) return;
+ const spot=kind==='benchmark'?data.exitSpot:data.spot;
+ const totalDelta=(-x.hedgeShares)+x.residualDelta;
+ const totalGamma=spot?x.deltaDrift1Pct/(spot*0.01):x.gamma*x.contracts;
+ hSpot.value=spot.toFixed(2); hDelta.value=totalDelta.toFixed(1); hGamma.value=totalGamma.toFixed(3);
+ hVega.value=x.totalVega.toFixed(1); hTheta.value=x.totalTheta.toFixed(1);
+ hedgeSource.textContent=kind==='benchmark'
+  ? `Loaded from Benchmark #${index+1} ${exactStrategy(x)} · Entry ${data.entryDate} → ${data.benchmarkType==='live'?'Live':data.benchmarkDate} · Spot $${spot.toFixed(2)}`
+  : `Loaded from Analyzer #${index+1} ${exactStrategy(x)} · Spot $${spot.toFixed(2)}`;
+ goStep('hedgeSection'); runHedgeAdvisor();
+}
 function exactStrategy(x){return x.exactStrategy||x.strategy;}
 function legsText(x){return x.legs.map(l=>`${l.action} ${l.strike} ${l.type} ${l.expiryDays}DTE @ ${l.mid.toFixed(2)}`).join(' · ');}
 function scoreBreakdown(x){
@@ -172,7 +186,7 @@ async function runAuto(){
   document.getElementById('spot').value=data.spot; syncDecisionFields(data);
   document.getElementById('chain').innerHTML='';
   data.chain.forEach(q=>addRow([q.type,q.expiryDays,q.strike,q.bid,q.ask,q.delta,q.gamma,q.vega,q.theta,q.iv,q.volume,q.openInterest]));
-  markDone('step3'); out.innerHTML=decisionCard(data)+data.recommendations.map((x,i)=>`<section class="card rec">
+  lastAnalyzer=data; markDone('step3'); out.innerHTML=decisionCard(data)+data.recommendations.map((x,i)=>`<section class="card rec">
    <div class="score">#${i+1} ${exactStrategy(x)} · ${x.score.toFixed(0)}/100</div><p class="muted">Family: ${x.strategyFamily||""} · Defined-risk entry structure. Delta hedge below is separate risk overlay.</p>
    <p><b>${x.contracts} contract(s)</b> · Net debit $${x.netDebit.toFixed(0)} · Max loss $${(x.contracts*x.maxLoss).toFixed(0)} ·
    Max profit ${x.unlimitedProfit?'unlimited':'$'+(x.contracts*x.maxProfit).toFixed(0)} · Breakeven ${x.breakevens.map(b=>b.toFixed(2)).join(', ')}</p>
@@ -180,7 +194,7 @@ async function runAuto(){
    <p class="muted">Delta ${x.delta.toFixed(0)} · Gamma ${x.gamma.toFixed(1)} · Vega $${x.vega.toFixed(0)}/vol pt · Theta $${x.theta.toFixed(0)}/day</p>
    <p><b>Delta hedge:</b> ${x.hedgeShares>=0?'Buy':'Sell'} ${Math.abs(x.hedgeShares)} shares · $${x.hedgeNotional.toFixed(0)} notional · Residual delta ${x.residualDelta.toFixed(1)}<br><b>Gamma rebalance:</b> rebalance when delta drifts beyond ±${x.rebalanceBandShares.toFixed(0)} shares · 1% spot move changes delta by ${x.deltaDrift1Pct.toFixed(1)} shares</p>
    <p><b>Vega/theta:</b> ${x.vegaRegime} · Vega $${x.totalVega.toFixed(0)}/vol pt · ${x.thetaRegime} · Theta $${x.totalTheta.toFixed(0)}/day</p>
-   ${x.reasons.map(s=>`<p>✓ ${s}</p>`).join('')}${x.warnings.map(s=>`<p class="warn">⚠ ${s}</p>`).join('')}
+   ${x.reasons.map(s=>`<p>✓ ${s}</p>`).join('')}${x.warnings.map(s=>`<p class="warn">⚠ ${s}</p>`).join('')}<p class="actions"><button onclick="useAsExistingPosition('analyzer',${i})">Use as existing position in Hedge Advisor</button></p>
   </section>`).join('');
  }catch(e){out.innerHTML=`<p class="warn">${e.message}</p>`;}
 }
@@ -195,15 +209,15 @@ async function runBenchmark(){
   const data=await r.json(); if(data.error) throw new Error(data.error);
   document.getElementById('spot').value=data.entrySpot; syncDecisionFields(data);
   const title=data.benchmarkType==='live'?`Historical ${data.entryDate} → Live`:`Historical ${data.entryDate} → Benchmark ${data.benchmarkDate}`;
-  markDone('step4'); out.innerHTML=decisionCard(data)+`<section class="card"><h2>${title}</h2>
-   <p>Spot ${data.entrySpot.toFixed(2)} → ${data.exitSpot.toFixed(2)} (${data.underlyingMovePct.toFixed(1)}%) · ${data.daysHeld} days held · Expiry ${data.expiry}</p>
+  lastBenchmark=data; markDone('step4'); out.innerHTML=decisionCard(data)+`<section class="card"><h2>${title}</h2>
+   <p><b>Entry EOD ${data.entryDate}</b> · ${data.entrySource||data.source} · Spot $${data.entrySpot.toFixed(2)} · Expiry ${data.expiry}</p><p><b>${data.benchmarkType==='live'?'Benchmark Live':'Benchmark EOD '+data.benchmarkDate}</b> · ${data.benchmarkSource||data.liveSource||data.source} · Spot $${data.exitSpot.toFixed(2)} (${data.underlyingMovePct.toFixed(1)}%) · ${data.daysHeld} days held</p><p class="muted">Recommendation frozen from Entry EOD chain. PnL marked on Benchmark ${data.benchmarkType==='live'?'live':'EOD'} chain.</p>
    <p class="muted">${data.note}</p></section>`+
    data.recommendations.map((x,i)=>`<section class="card rec"><div class="score">#${i+1} ${exactStrategy(x)} · ${x.score.toFixed(0)}/100</div><p class="muted">Family: ${x.strategyFamily||""} · Defined-risk entry structure. Delta hedge below is separate risk overlay.</p>
    <p><span class="chip">Mid PnL $${x.pnl.toFixed(0)}</span> <span class="chip ${x.conservativePnl>=0?'good':'bad'}">Conservative PnL $${x.conservativePnl.toFixed(0)}</span></p><p><b>Mid PnL $${x.pnl.toFixed(0)}</b> (${x.returnOnMaxLossPct.toFixed(1)}% on max loss) ·
    <b>Conservative PnL $${x.conservativePnl.toFixed(0)}</b> (${x.conservativeReturnOnMaxLossPct.toFixed(1)}%) · ${x.contracts} contract(s)</p>
    <p>${legsText(x)}</p>${scoreBreakdown(x)}
    ${x.hedgeSimulations&&x.hedgeSimulations.length?`<p><b>Hedge simulation:</b> ${x.hedgeSimulations.map(h=>`${h.bandName} band ±${h.bandShares.toFixed(0)}: hedged $${h.hedgedPnl.toFixed(0)} vs unhedged $${h.unhedgedPnl.toFixed(0)}, ${h.trades} trades, cost $${h.hedgeCost.toFixed(0)}, worst day $${h.worstDailyPnl.toFixed(0)}, daily σ $${h.pnlStdDev.toFixed(0)}`).join(' · ')}</p>`:''}
-   <p class="muted">Benchmark marks: ${x.exitMarks.map(m=>m.exitMark.toFixed(2)+' ('+m.method+')').join(', ')}</p></section>`).join('');
+   <details><summary>Entry legs → Benchmark marks</summary><p>${x.exitMarks.map(m=>`${m.action} ${m.strike} ${m.type}: entry mid $${m.entryMid.toFixed(2)} → benchmark $${m.exitMark.toFixed(2)} (${m.method})`).join('<br>')}</p></details><p class="actions"><button onclick="useAsExistingPosition('benchmark',${i})">Use as existing position in Hedge Advisor</button></p></section>`).join('');
  }catch(e){out.innerHTML=`<p class="warn">${e.message}</p>`;}
 }
 async function run(){

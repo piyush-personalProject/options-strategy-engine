@@ -118,7 +118,7 @@ def backtest(data):
             'benchmarkType':'historical', 'entrySpot': entry['spot'], 'exitSpot': exit_spot, 'expiry': entry['expiry'],
             'daysHeld':(date.fromisoformat(exit_date)-date.fromisoformat(entry_date)).days,
             'underlyingMovePct':100*(exit_spot/entry['spot']-1),
-            'source': entry['source'], 'decision': result.get('decision'), 'signal': signal, 'recommendations': evaluated,
+            'source': entry['source'], 'entrySource': entry['source'], 'benchmarkSource': exit_chain.get('source', entry['source']) if isinstance(exit_chain,dict) else entry['source'], 'decision': result.get('decision'), 'signal': signal, 'recommendations': evaluated,
             'note': 'Historical recommendation frozen from entry-date chain, marked on benchmark date. Mid PnL optimistic; conservative PnL crosses bid/ask at entry and exit, plus fees.'}
 
 def evaluate(entry, result, exit_chain, exit_spot, fee_per_contract=0, mark_label='exit chain'):
@@ -142,7 +142,7 @@ def evaluate(entry, result, exit_chain, exit_spot, fee_per_contract=0, mark_labe
             entry_conservative += sign*entry_mark*100
             exit_value += sign*mark*100
             exit_conservative += sign*conservative_mark*100
-            marks.append({'identifier':entry_q.get('identifier'),'exitMark':mark,'method':method})
+            marks.append({'identifier':entry_q.get('identifier'),'action':leg['action'],'type':leg['type'],'strike':leg['strike'],'expiryDays':leg['expiryDays'],'entryMid':leg['mid'],'exitMark':mark,'method':method})
         contracts=rec['contracts']; fees=contracts*len(rec['legs'])*fee_per_contract*2
         pnl=contracts*(exit_value-rec['netDebit'])-fees
         conservative_pnl=contracts*(exit_conservative-entry_conservative)-fees
@@ -170,7 +170,7 @@ def benchmark_live(data):
         live=fetch_chain(data['ticker'],horizon,as_of=None,expiration=entry['expiry'])
     evaluated=evaluate(entry,result,live,live['spot'],float(data.get('feePerContract',0)),'live chain')
     return {'ticker':data['ticker'],'entryDate':entry_date,'exitDate':'live','benchmarkDate':None,'benchmarkType':'live','entrySpot':entry['spot'],
-        'exitSpot':live['spot'],'expiry':entry['expiry'],'source':entry['source'],'liveSource':live['source'],
+        'exitSpot':live['spot'],'expiry':entry['expiry'],'source':entry['source'],'entrySource':entry['source'],'benchmarkSource':live['source'],'liveSource':live['source'],
         'daysHeld':(date.today()-date.fromisoformat(entry_date)).days,
         'underlyingMovePct':100*(live['spot']/entry['spot']-1),
         'decision':result.get('decision'),'signal':signal,'recommendations':evaluated,
