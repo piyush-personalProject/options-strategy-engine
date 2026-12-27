@@ -8,9 +8,10 @@ input,select{width:100%;box-sizing:border-box;margin:5px 0 12px;padding:10px;bor
 table{width:100%;border-collapse:collapse;font-size:13px}th,td{padding:5px;border-bottom:1px solid #334155}td input,td select{margin:0;padding:6px}
 .rec{border-left:5px solid #22c55e}.score{font-size:28px;font-weight:800;color:#4ade80}.muted{color:#94a3b8}.warn{color:#fbbf24}
 .stepper{display:flex;gap:8px;flex-wrap:wrap;margin:18px 0}.stepper button{background:#1e293b;border:1px solid #475569;color:#e2e8f0;padding:10px 14px}.stepper button.done{background:#14532d;border-color:#22c55e}.chip{display:inline-block;padding:4px 10px;border-radius:999px;background:#334155;margin:2px;font-size:13px}.chip.good{background:#14532d}.chip.bad{background:#7f1d1d}.chip.warnchip{background:#713f12}.big{font-size:22px;font-weight:800}.summary{background:#0b1220;border:1px solid #334155;border-radius:10px;padding:10px;margin-top:10px}details{margin-top:10px}summary{cursor:pointer;color:#93c5fd;font-weight:700}.actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}.actions button{flex:1;min-width:180px}@media(max-width:700px){main{padding:14px}.score{font-size:22px}}
+.loader{display:none;position:sticky;top:0;z-index:20;background:#172554;border:1px solid #3b82f6;border-radius:12px;padding:12px 14px;margin:14px 0;align-items:center;gap:12px}.loader.show{display:flex}.spinner{width:22px;height:22px;border:3px solid #93c5fd;border-top-color:transparent;border-radius:50%;animation:spin .8s linear infinite;flex:0 0 auto}@keyframes spin{to{transform:rotate(360deg)}}button:disabled{opacity:.55;cursor:not-allowed}
 </style></head><body><main>
 <h1>Options Strategy Engine</h1><p class="muted">E2E workflow: Settings → Scanner → Analyzer → Benchmark → Hedge Advisor. Pure quant C++20 · No AI · Simulation only</p>
-<nav class="stepper"><button id="step1" onclick="goStep('settingsSection')">1 Settings</button><button id="step2" onclick="goStep('scannerSection')">2 Scanner</button><button id="step3" onclick="goStep('analyzerSection')">3 Analyzer</button><button id="step4" onclick="goStep('benchmarkSection')">4 Benchmark</button><button id="step5" onclick="goStep('hedgeSection')">5 Hedge Advisor</button></nav>
+<nav class="stepper"><button id="step1" onclick="goStep('settingsSection')">1 Settings</button><button id="step2" onclick="goStep('scannerSection')">2 Scanner</button><button id="step3" onclick="goStep('analyzerSection')">3 Analyzer</button><button id="step4" onclick="goStep('benchmarkSection')">4 Benchmark</button><button id="step5" onclick="goStep('hedgeSection')">5 Hedge Advisor</button></nav><div id="globalLoader" class="loader" role="status" aria-live="polite"><div class="spinner"></div><div><b id="loaderText">Loading…</b><div class="muted" id="loaderNote"></div></div><span class="chip" id="loaderElapsed">0s</span></div>
 <section class="card" id="settingsSection"><h2>Step 1 · Shared settings</h2><p class="muted">Set once at top. Scanner, Analyzer and Benchmark all use same historical date, benchmark date, source, horizon, budget and risk. Benchmark date blank = compare with live market data.</p><div class="grid">
 <label>Historical date<input id="asOf" type="date"></label><label>Benchmark date (blank = live)<input id="exitDate" type="date"></label><label>Historical source<select id="backtestSource"><option value="dolthub" selected>DoltHub free EOD (no token)</option><option value="marketdata">MarketData delayed/historical</option></select></label><label>Live benchmark source<select id="liveSource"><option value="tiger" selected>Tiger live</option><option value="marketdata">MarketData delayed/current</option></select></label><label>Horizon days<input id="horizonDays" type="number" value="30"></label><label>Max loss $<input id="maxLossBudget" type="number" value="1000"></label><label>Risk<select id="risk"><option>conservative</option><option selected>balanced</option><option>aggressive</option></select></label><label>Fee / contract / leg $<input id="feePerContract" type="number" step="0.01" value="0"></label></div><div class="summary" id="settingsSummary"></div></section>
 <section class="card" id="scannerSection"><h2>Step 2 · Scanner — Recommended Buys</h2><p class="muted">Scans watchlist activity and ranks candidates. Activity score is attention, not buy quality. Uses Shared settings at top; blank historical date uses live source.</p>
@@ -55,6 +56,33 @@ function addRow(v=['call',45,180,1,1.1,.5,.018,.18,-.1,.42,1000,5000]){
  document.getElementById('chain').appendChild(tr);
 }
 preset.forEach(addRow); updateSettingsSummary();
+let loadingCount=0,loaderTimer=null,loaderStart=0;
+function loaderMessage(url){
+ if(url.includes('/api/scanner')) return ['Loading Scanner data…','DoltHub first load per ticker/date can take about 1 minute, then cached.'];
+ if(url.includes('/api/auto-recommend')) return ['Loading Analyzer recommendation…','Reading underlying trend + option chain. DoltHub first load can take about 1 minute.'];
+ if(url.includes('/api/benchmark')) return ['Benchmarking Entry EOD → Benchmark EOD/live…','Freezing entry recommendation, then marking same legs on benchmark chain.'];
+ if(url.includes('/api/dolthub')) return ['Loading DoltHub EOD chain…','First load per ticker/date can take about 1 minute, then cached.'];
+ if(url.includes('/api/tiger')) return ['Loading Tiger live chain…','Read-only quote request.'];
+ if(url.includes('/api/delayed')) return ['Loading MarketData delayed/historical chain…',''];
+ if(url.includes('/api/hedge-advice')) return ['Calculating hedge advice…',''];
+ if(url.includes('/api/recommend')) return ['Running C++ engine…',''];
+ return ['Loading…',''];
+}
+function showLoader(url){
+ loadingCount++; const [text,note]=loaderMessage(url);
+ loaderText.textContent=text; loaderNote.textContent=note;
+ globalLoader.classList.add('show');
+ document.querySelectorAll('button').forEach(b=>b.disabled=true);
+ if(!loaderTimer){loaderStart=Date.now();loaderElapsed.textContent='0s';loaderTimer=setInterval(()=>{loaderElapsed.textContent=Math.floor((Date.now()-loaderStart)/1000)+'s';},500);}
+}
+function hideLoader(){
+ loadingCount=Math.max(0,loadingCount-1); if(loadingCount>0) return;
+ globalLoader.classList.remove('show');
+ document.querySelectorAll('button').forEach(b=>b.disabled=false);
+ if(loaderTimer){clearInterval(loaderTimer);loaderTimer=null;}
+}
+const nativeFetch=window.fetch.bind(window);
+window.fetch=async function(url,options){showLoader(String(url));try{return await nativeFetch(url,options);}finally{hideLoader();}};
 function goStep(id){document.getElementById(id).scrollIntoView({behavior:'smooth'});}
 function markDone(id){document.getElementById(id).classList.add('done');}
 function updateSettingsSummary(){
