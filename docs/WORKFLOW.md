@@ -30,7 +30,7 @@ Optional inputs only:
    `cmake --build build -j`
 8. Run C++ tests:
    `./build/ore_tests`
-   Expected: `18/18 checks passed`
+   Expected: `19/19 checks passed`
 9. Create Python environment:
    `python3 -m venv .venv`
 10. Activate it:
@@ -244,3 +244,15 @@ per-structure gamma multiplied by contracts. Delta drift for a 1% spot move is
 share hedge when live delta drifts beyond that band. If a 1% move changes delta
 by at least 25 shares, engine warns high gamma: hedge becomes stale quickly,
 especially near expiry or at-the-money.
+
+
+## Vega/theta rules (Phase 3)
+
+Total vega and theta multiply per-structure Greeks by contracts. Vega regime:
+long vol above +$10/vol point, short vol below -$10/vol point, otherwise vol
+neutral. Theta regime: paying theta below -$5/day, collecting theta above
++$5/day, otherwise theta neutral. Low IV proxy favours long vega/long premium;
+high IV proxy favours spreads and short-vega structures such as iron condor.
+Engine warns long vega at high IV proxy (IV-crush risk), short vega at low IV
+proxy (vol-expansion risk), and explains paying theta versus collecting theta
+with short-gamma risk.

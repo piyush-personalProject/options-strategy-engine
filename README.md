@@ -33,7 +33,7 @@ python bridge/server.py
 ```
 
 Open http://127.0.0.1:8765 in your browser. Stop the server with `Ctrl+C`.
-Expected tests: `18/18 checks passed` and 5 Python adapter tests.
+Expected tests: `19/19 checks passed` and 5 Python adapter tests.
 
 To update an existing Mac checkout:
 
@@ -113,3 +113,15 @@ per-structure gamma multiplied by contracts. Delta drift for a 1% spot move is
 share hedge when live delta drifts beyond that band. If a 1% move changes delta
 by at least 25 shares, engine warns high gamma: hedge becomes stale quickly,
 especially near expiry or at-the-money.
+
+
+## Vega/theta rules (Phase 3)
+
+Total vega and theta multiply per-structure Greeks by contracts. Vega regime:
+long vol above +$10/vol point, short vol below -$10/vol point, otherwise vol
+neutral. Theta regime: paying theta below -$5/day, collecting theta above
++$5/day, otherwise theta neutral. Low IV proxy favours long vega/long premium;
+high IV proxy favours spreads and short-vega structures such as iron condor.
+Engine warns long vega at high IV proxy (IV-crush risk), short vega at low IV
+proxy (vol-expansion risk), and explains paying theta versus collecting theta
+with short-gamma risk.
