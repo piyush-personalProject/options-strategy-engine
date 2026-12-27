@@ -7,7 +7,7 @@ using namespace ore;
 static std::string esc(std::string s){ std::string o; for(char c:s){ if(c=='"')o+="\\\""; else if(c=='\\')o+="\\\\"; else o+=c;} return o; }
 static std::string num(double x){ if(std::isinf(x)) return "null"; std::ostringstream o;o<<x;return o.str(); }
 int main(){
-    Request r{"DEMO",100,View::Bullish,30,110,1000,50,Risk::Balanced};
+    Request r{"DEMO",100,View::Bullish,30,110,1000,50,Risk::Balanced}; SignalMetrics sig; bool autoMode=false;
     std::vector<OptionQuote> chain; std::string line;
     while(std::getline(std::cin,line)){
         std::istringstream in(line); std::string k; if(!(in>>k)) continue;
@@ -21,13 +21,28 @@ int main(){
         else if(k=="dividendYield") in>>r.dividendYield;
         else if(k=="view"){ std::string v;in>>v; r.view=v=="bearish"?View::Bearish:v=="bigmove"?View::BigMove:v=="range"?View::Range:View::Bullish; }
         else if(k=="risk"){ std::string v;in>>v; r.risk=v=="conservative"?Risk::Conservative:v=="aggressive"?Risk::Aggressive:Risk::Balanced; }
+        else if(k=="auto") autoMode=true;
+        else if(k=="signal") in>>sig.return5d>>sig.return20d>>sig.sma20Distance>>sig.sma50Distance>>sig.rsi14>>sig.realizedVol20>>sig.volumeRatio>>sig.flowAvailable;
         else if(k=="option"){
             std::string t; OptionQuote q{}; in>>t>>q.expiryDays>>q.strike>>q.bid>>q.ask>>q.delta>>q.gamma>>q.vega>>q.theta>>q.iv>>q.volume>>q.openInterest;
             q.type=t=="put"?OptionType::Put:OptionType::Call; chain.push_back(q);
         }
     }
-    auto recs=recommend(r,chain,3);
-    std::cout<<"{\"ticker\":\""<<esc(r.ticker)<<"\",\"recommendations\":[";
+    AutoDecision decision;
+    auto recs=autoMode?autoRecommend(r,sig,chain,decision,3):recommend(r,chain,3);
+    std::cout<<"{\"ticker\":\""<<esc(r.ticker)<<"\"";
+    if(autoMode){
+        std::string view=decision.view==View::Bullish?"bullish":decision.view==View::Bearish?"bearish":decision.view==View::BigMove?"bigmove":"range";
+        std::cout<<",\"decision\":{\"view\":\""<<view<<"\",\"confidence\":"<<num(decision.confidence)
+          <<",\"directionScore\":"<<num(decision.directionScore)<<",\"target\":"<<num(decision.target)
+          <<",\"ivPercentile\":"<<num(decision.ivPercentile)<<",\"atmIv\":"<<num(decision.atmIv)
+          <<",\"skew\":"<<num(decision.skew)<<",\"putCallVolume\":"<<num(decision.putCallVolume)
+          <<",\"putCallOpenInterest\":"<<num(decision.putCallOpenInterest)
+          <<",\"expectedMovePct\":"<<num(decision.expectedMovePct)<<",\"reasons\":[";
+        for(size_t j=0;j<decision.reasons.size();j++){ if(j)std::cout<<","; std::cout<<"\""<<esc(decision.reasons[j])<<"\""; }
+        std::cout<<"]}";
+    }
+    std::cout<<",\"recommendations\":[";
     for(size_t i=0;i<recs.size();i++){
         auto const& x=recs[i]; if(i)std::cout<<",";
         std::cout<<"{\"strategy\":\""<<esc(x.strategy)<<"\",\"contracts\":"<<x.contracts

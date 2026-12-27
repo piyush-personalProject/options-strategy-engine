@@ -23,10 +23,23 @@ struct Recommendation {
     std::string strategy; std::vector<Leg> legs; int contracts{};
     double netDebit{}; double maxLoss{}; double maxProfit{}; bool unlimitedProfit{};
     std::vector<double> breakevens; double targetProfit{}; std::vector<Scenario> scenarios; double delta{}; double gamma{}; double vega{}; double theta{};
-    double score{}; double payoffScore{}; double breakevenScore{}; double ivScore{};
+    double spreadCost{}; double score{}; double payoffScore{}; double breakevenScore{}; double ivScore{};
     double liquidityScore{}; double greeksScore{}; double costScore{};
     std::vector<std::string> reasons; std::vector<std::string> warnings;
 };
+struct SignalMetrics {
+    double return5d{}; double return20d{}; double sma20Distance{}; double sma50Distance{};
+    double rsi14{50}; double realizedVol20{}; double volumeRatio{1}; bool flowAvailable{true};
+};
+struct AutoDecision {
+    View view{View::Range}; double confidence{}; double directionScore{};
+    double target{}; double ivPercentile{}; double atmIv{}; double skew{};
+    double putCallVolume{}; double putCallOpenInterest{}; double expectedMovePct{};
+    std::vector<std::string> reasons;
+};
 std::vector<Recommendation> recommend(const Request& request, const std::vector<OptionQuote>& chain, std::size_t limit = 3);
+std::vector<Recommendation> autoRecommend(Request request, const SignalMetrics& signal,
+                                          const std::vector<OptionQuote>& chain, AutoDecision& decision,
+                                          std::size_t limit = 3);
 double expiryPayoff(const Recommendation& rec, double terminalSpot); // per structure, dollars
 }

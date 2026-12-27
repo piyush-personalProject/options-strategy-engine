@@ -39,5 +39,12 @@ int main(){
     wide.push_back(call(185,3.9,4.1,.42)); wide[7].gamma=0.008; wide[8].gamma=0.020; wide[9].gamma=0.020; // inner strikes nearer spot: higher gamma
     auto condors=recommend(range,wide);
     ok(!condors.empty() && condors[0].gamma<0);
+    // Auto mode: ticker data decides view, no user view/target/IV input.
+    AutoDecision upDecision; SignalMetrics up{0.03,0.12,0.04,0.06,62,0.35,1.2,true};
+    auto autoBull=autoRecommend(bull,up,chain,upDecision);
+    ok(upDecision.view==View::Bullish && upDecision.target>bull.spot && !autoBull.empty());
+    AutoDecision downDecision; SignalMetrics down{-0.03,-0.12,-0.04,-0.06,38,0.35,1.2,true};
+    auto autoBear=autoRecommend(bull,down,chain,downDecision);
+    ok(downDecision.view==View::Bearish && downDecision.target<bull.spot && !autoBear.empty() && autoBear[0].delta<0);
     std::cout<<checks<<"/"<<checks<<" checks passed\n";
 }

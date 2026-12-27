@@ -8,27 +8,26 @@ input,select{width:100%;box-sizing:border-box;margin:5px 0 12px;padding:10px;bor
 table{width:100%;border-collapse:collapse;font-size:13px}th,td{padding:5px;border-bottom:1px solid #334155}td input,td select{margin:0;padding:6px}
 .rec{border-left:5px solid #22c55e}.score{font-size:28px;font-weight:800;color:#4ade80}.muted{color:#94a3b8}.warn{color:#fbbf24}
 </style></head><body><main>
-<h1>Options Strategy Engine</h1><p class="muted">Pure quant C++20 · Manual / Tiger live / DoltHub free EOD / MarketData delayed · No AI · Simulation only</p>
-<section class="card"><h2>Analyzer input</h2><div class="grid">
-<label>Ticker<input id="ticker" value="NVDA"></label><label>Spot<input id="spot" type="number" value="180"></label>
-<label>View<select id="view"><option value="bullish">Bullish</option><option value="bearish">Bearish</option><option value="bigmove">Big move</option><option value="range">Range</option></select></label>
-<label>Horizon days<input id="horizonDays" type="number" value="30"></label><label>Target<input id="target" type="number" value="198"></label>
-<label>Max loss $<input id="maxLossBudget" type="number" value="1000"></label><label>IV percentile<input id="ivPercentile" type="number" value="80"></label>
+<h1>Options Strategy Engine</h1><p class="muted">Enter ticker only. Engine reads underlying trend + option chain and recommends. Pure quant C++20 · No AI · Simulation only</p>
+<section class="card"><h2>Ticker recommendation</h2><p class="muted">No view, target or IV percentile input needed. Optional risk budget only.</p><div class="grid">
+<label>Ticker<input id="ticker" value="NVDA"></label><label>Spot (auto)<input id="spot" type="number" value="180" readonly></label>
+<label>Manual view override<select id="view"><option value="bullish">Bullish</option><option value="bearish">Bearish</option><option value="bigmove">Big move</option><option value="range">Range</option></select></label>
+<label>Horizon days<input id="horizonDays" type="number" value="30"></label><label>Manual target override<input id="target" type="number" value="198"></label>
+<label>Max loss $<input id="maxLossBudget" type="number" value="1000"></label><label>Manual IV percentile override<input id="ivPercentile" type="number" value="80"></label>
 <label>Risk<select id="risk"><option>conservative</option><option selected>balanced</option><option>aggressive</option></select></label></div></section>
 <section class="card"><h2>Option chain</h2><div class="grid"><label>Historical date<input id="asOf" type="date"></label>
 <label>Benchmark date (blank = live)<input id="exitDate" type="date"></label>
 <label>Fee / contract / leg $<input id="feePerContract" type="number" step="0.01" value="0"></label>
 <label>Live benchmark source<select id="liveSource"><option value="tiger" selected>Tiger live</option><option value="marketdata">MarketData delayed/current</option></select></label>
 <label>Historical source<select id="backtestSource"><option value="dolthub" selected>DoltHub free EOD (no token)</option><option value="marketdata">MarketData delayed/historical</option></select></label></div>
-<p><button onclick="loadTiger()">Load Tiger live chain</button>
+<p><button onclick="runAuto()">Recommend from ticker</button> <button onclick="runBenchmark()">Benchmark returns</button></p><p><button onclick="loadTiger()">Load Tiger live chain</button>
 <button onclick="loadDoltHub()">Load DoltHub free EOD</button>
 <button onclick="loadDelayed()">Load MarketData delayed / historical</button>
-<button onclick="runBenchmark()">Benchmark returns</button>
 <span id="tigerStatus" class="muted"></span></p>
 <p class="muted">Benchmark: pick historical date. Add benchmark date to compare returns on that date; leave benchmark date blank to compare with live market data.</p><div style="overflow:auto"><table><thead><tr>
 <th>Type</th><th>DTE</th><th>Strike</th><th>Bid</th><th>Ask</th><th>Delta</th><th>Gamma</th><th>Vega</th><th>Theta</th><th>IV</th><th>Volume</th><th>OI</th><th></th>
 </tr></thead><tbody id="chain"></tbody></table></div><p><button onclick="addRow()">Add option</button></p></section>
-<button onclick="run()">Get top 3 recommendations</button><div id="out"></div>
+<button onclick="run()">Manual override: get top 3</button><div id="out"></div>
 </main><script>
 const preset=[['call',45,170,12.8,13,.68,.014,.16,-.09,.43,5000,20000],['call',45,180,6.8,7,.52,.018,.18,-.10,.42,6000,22000],
 ['call',45,190,3,3.2,.34,.016,.16,-.09,.41,4500,18000],['call',45,200,1.1,1.25,.18,.010,.12,-.06,.40,4000,15000],
@@ -81,6 +80,33 @@ async function loadDelayed(){
 }
 function requestBody(){return {ticker:val('ticker'),spot:+val('spot'),view:val('view'),horizonDays:+val('horizonDays'),target:+val('target'),
  maxLossBudget:+val('maxLossBudget'),ivPercentile:+val('ivPercentile'),risk:val('risk')};}
+function decisionCard(data){
+ if(!data.decision) return '';
+ const d=data.decision;
+ return `<section class="card"><h2>Engine decision: ${d.view.toUpperCase()} · confidence ${d.confidence.toFixed(0)}%</h2>
+ <p>Direction score ${d.directionScore.toFixed(0)} · Target ${d.target.toFixed(2)} · Expected move ±${(d.expectedMovePct*100).toFixed(1)}% · ATM IV ${(d.atmIv*100).toFixed(1)}% · IV percentile proxy ${d.ivPercentile.toFixed(0)}</p>
+ ${d.reasons.map(x=>`<p>✓ ${x}</p>`).join('')}</section>`;
+}
+async function runAuto(){
+ const out=document.getElementById('out'); out.innerHTML='<p>Reading ticker trend + option chain…</p>';
+ try{
+  const body={ticker:val('ticker'),horizonDays:+val('horizonDays'),maxLossBudget:+val('maxLossBudget'),risk:val('risk'),
+   entryDate:val('asOf')||null,source:val('backtestSource'),liveSource:val('liveSource')};
+  const r=await fetch('/api/auto-recommend',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  const data=await r.json(); if(data.error) throw new Error(data.error);
+  document.getElementById('spot').value=data.spot;
+  document.getElementById('chain').innerHTML='';
+  data.chain.forEach(q=>addRow([q.type,q.expiryDays,q.strike,q.bid,q.ask,q.delta,q.gamma,q.vega,q.theta,q.iv,q.volume,q.openInterest]));
+  out.innerHTML=decisionCard(data)+data.recommendations.map((x,i)=>`<section class="card rec">
+   <div class="score">#${i+1} ${x.strategy} · ${x.score.toFixed(0)}/100</div>
+   <p><b>${x.contracts} contract(s)</b> · Net debit $${x.netDebit.toFixed(0)} · Max loss $${(x.contracts*x.maxLoss).toFixed(0)} ·
+   Max profit ${x.unlimitedProfit?'unlimited':'$'+(x.contracts*x.maxProfit).toFixed(0)} · Breakeven ${x.breakevens.map(b=>b.toFixed(2)).join(', ')}</p>
+   <p>${x.legs.map(l=>`${l.action} ${l.strike} ${l.type} ${l.expiryDays}DTE @ ${l.mid.toFixed(2)}`).join(' · ')}</p>
+   <p class="muted">Delta ${x.delta.toFixed(0)} · Gamma ${x.gamma.toFixed(1)} · Vega $${x.vega.toFixed(0)}/vol pt · Theta $${x.theta.toFixed(0)}/day</p>
+   ${x.reasons.map(s=>`<p>✓ ${s}</p>`).join('')}${x.warnings.map(s=>`<p class="warn">⚠ ${s}</p>`).join('')}
+  </section>`).join('');
+ }catch(e){out.innerHTML=`<p class="warn">${e.message}</p>`;}
+}
 async function runBenchmark(){
  const out=document.getElementById('out');
  const benchmarkDate=val('exitDate')||null;
@@ -92,7 +118,7 @@ async function runBenchmark(){
   const data=await r.json(); if(data.error) throw new Error(data.error);
   document.getElementById('spot').value=data.entrySpot;
   const title=data.benchmarkType==='live'?`Historical ${data.entryDate} → Live`:`Historical ${data.entryDate} → Benchmark ${data.benchmarkDate}`;
-  out.innerHTML=`<section class="card"><h2>${title}</h2>
+  out.innerHTML=decisionCard(data)+`<section class="card"><h2>${title}</h2>
    <p>Spot ${data.entrySpot.toFixed(2)} → ${data.exitSpot.toFixed(2)} (${data.underlyingMovePct.toFixed(1)}%) · ${data.daysHeld} days held · Expiry ${data.expiry}</p>
    <p class="muted">${data.note}</p></section>`+
    data.recommendations.map((x,i)=>`<section class="card rec"><div class="score">#${i+1} ${x.strategy} · ${x.score.toFixed(0)}/100</div>

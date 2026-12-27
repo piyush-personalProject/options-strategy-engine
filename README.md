@@ -4,10 +4,12 @@ Pure-quant C++20 Greeks-aware defined-risk options strategy ranking with histori
 Manual Analyzer, Tiger live local chain, DoltHub free EOD chain (no token), and MarketData delayed/historical chain with date-filter backtest; Scanner after that.
 
 ## What it does
-Input ticker, spot, view, horizon, target, max-loss budget, IV percentile and a manual option chain.
-The C++ engine generates defined-risk candidates (long call/put, vertical spreads, straddle/strangle, iron condor),
-filters illiquid quotes, sizes contracts from max loss, scores payoff/breakeven/IV/liquidity/Greeks/theta,
-and returns the top 3 with legs, breakevens, Greeks, reasons and warnings.
+Input ticker only (optional max-loss budget/horizon/risk). Engine fetches underlying daily history
+(trend, SMA20/50, RSI, realized vol) plus option chain (ATM IV, skew, put/call volume/OI where available),
+decides bullish/bearish/big-move/range in C++, derives target and IV-percentile proxy, then generates
+defined-risk candidates (long call/put, vertical spreads, straddle/strangle, iron condor), filters illiquid
+and spread-expensive quotes, sizes contracts from max loss, scores payoff/breakeven/IV/liquidity/Greeks/theta/spread,
+and returns top 3 with decision reasons, legs, breakevens, Greeks and warnings. Manual view/target/IV override remains secondary.
 
 ## Build and test (Windows)
 ```powershell
@@ -19,7 +21,7 @@ copy .env.example .env
 python bridge\server.py
 ```
 Open http://127.0.0.1:8765.
-- Tiger: enter ticker, click **Load Tiger live chain**.
+- Recommend: enter ticker, click **Recommend from ticker**. Blank historical date uses live source; historical date uses DoltHub/MarketData chain plus underlying history up to that date only.
 - DoltHub free EOD: pick a previous trading day, click **Load DoltHub free EOD**. No token. Public SQL API can take ~1 minute on first load per ticker/date, then local cache in `data/cache/dolthub/` is reused. Source is community-maintained; spot is inferred by put-call parity and volume/open interest are unavailable, so neutral liquidity is assumed.
 - MarketData delayed: leave historical entry date blank, click **Load MarketData delayed / historical**.
 - Benchmark returns: pick historical date/source (DoltHub default). Optional benchmark date: if provided, recommendation from historical date is marked on benchmark date; if blank, it is marked against live market data (Tiger default, MarketData delayed/current fallback). Shows spot move, days held, mid PnL and conservative PnL (entry ask/bid, exit long bid/short ask, plus fees).

@@ -52,6 +52,7 @@ Recommendation build(const Request& r,std::string strategy,std::vector<Leg> legs
         rec.theta += l.quantity*l.quote.theta*100;
     }
     rec.netDebit=debitPerShare*100;
+    for(auto const& l:rec.legs) rec.spreadCost += (l.quote.ask-l.quote.bid)/2*100;
     auto payoff=[&](double s){
         double v=-debitPerShare;
         for(auto const& l:rec.legs) v += l.quantity*intrinsic(l.quote,s);
@@ -108,7 +109,8 @@ void score(const Request& r,Recommendation& rec){
     double gammaFit=r.view==View::Range?clamp(-rec.gamma/2.0,0,1):clamp(rec.gamma/4.0,0,1);
     rec.greeksScore=15*(0.7*deltaFit+0.3*gammaFit);
     double thetaBurden=std::abs(rec.theta)/std::max(rec.maxLoss,1.0);
-    rec.costScore=10*clamp(1-thetaBurden*18,0,1);
+    double spreadBurden=rec.spreadCost/std::max(rec.maxLoss,1.0);
+    rec.costScore=10*clamp(1-thetaBurden*10-spreadBurden*0.8,0,1);
     int expiry=rec.legs.front().quote.expiryDays;
     double expiryPenalty=expiry<r.horizonDays?12:std::max(0.0,(expiry-(r.horizonDays+35))/8.0);
     rec.score=clamp(rec.payoffScore+rec.breakevenScore+rec.ivScore+rec.liquidityScore+rec.greeksScore+rec.costScore-expiryPenalty,0,100);
@@ -123,6 +125,58 @@ void score(const Request& r,Recommendation& rec){
     rec.warnings.push_back("Use a limit order near mid; do not chase");
 }
 }
+std::vector<Recommendation> autoRecommend(Request r,const SignalMetrics& sig,
+                                          const std::vector<OptionQuote>& chain,AutoDecision& d,
+                                          std::size_t limit){
+    // Option-chain metrics: ATM IV, 5% skew, put/call activity.
+    double atmDist=1e100, atmIvSum=0; int atmCount=0;
+    double callVol=0,putVol=0,callOi=0,putOi=0;
+    double putSkewIv=0,callSkewIv=0,putSkewDist=1e100,callSkewDist=1e100;
+    for(auto const& q:chain){
+        if(q.iv<=0 || q.bid<=0 || q.ask<=q.bid) continue;
+        double dist=std::abs(q.strike-r.spot);
+        if(dist<atmDist){atmDist=dist;atmIvSum=q.iv;atmCount=1;}
+        else if(dist==atmDist){atmIvSum+=q.iv;atmCount++;}
+        if(q.type==OptionType::Call){callVol+=q.volume;callOi+=q.openInterest;
+            double sd=std::abs(q.strike-r.spot*1.05); if(sd<callSkewDist){callSkewDist=sd;callSkewIv=q.iv;}}
+        else {putVol+=q.volume;putOi+=q.openInterest;
+            double sd=std::abs(q.strike-r.spot*0.95); if(sd<putSkewDist){putSkewDist=sd;putSkewIv=q.iv;}}
+    }
+    d.atmIv=atmCount?atmIvSum/atmCount:0;
+    d.skew=(putSkewIv&&callSkewIv)?putSkewIv-callSkewIv:0;
+    d.putCallVolume=(sig.flowAvailable&&callVol>0)?putVol/callVol:0;
+    d.putCallOpenInterest=(sig.flowAvailable&&callOi>0)?putOi/callOi:0;
+    double volRatio=(sig.realizedVol20>0&&d.atmIv>0)?d.atmIv/sig.realizedVol20:1;
+    d.ivPercentile=clamp(50+45*(volRatio-1),5,95);
+    d.expectedMovePct=d.atmIv*std::sqrt(std::max(r.horizonDays,1)/365.0);
+
+    double direction=35*std::tanh(sig.return20d/0.08)
+                    +20*std::tanh(sig.sma20Distance/0.05)
+                    +15*std::tanh(sig.sma50Distance/0.08)
+                    +clamp((sig.rsi14-50)/3,-10,10);
+    if(d.putCallVolume>0) direction+=clamp((1-d.putCallVolume)*12,-12,12);
+    if(d.putCallOpenInterest>0) direction+=clamp((1-d.putCallOpenInterest)*6,-6,6);
+    direction-=clamp(d.skew*80,-8,8); // expensive downside puts = hedging/fear
+    d.directionScore=direction;
+
+    if(direction>=25) d.view=View::Bullish;
+    else if(direction<=-25) d.view=View::Bearish;
+    else if(volRatio<0.90 && (sig.realizedVol20>0.25 || std::abs(sig.return5d)>0.04)) d.view=View::BigMove;
+    else d.view=View::Range;
+    d.confidence=clamp(45+std::abs(direction)*0.55,45,92);
+    if(d.view==View::Bullish) d.target=r.spot*(1+std::max(0.03,d.expectedMovePct*0.8));
+    else if(d.view==View::Bearish) d.target=r.spot*(1-std::max(0.03,d.expectedMovePct*0.8));
+    else if(d.view==View::BigMove) d.target=r.spot*(1+d.expectedMovePct);
+    else d.target=r.spot;
+
+    d.reasons.push_back("Trend: 20d return "+fmt(sig.return20d*100,1)+"%, spot vs SMA20 "+fmt(sig.sma20Distance*100,1)+"%, SMA50 "+fmt(sig.sma50Distance*100,1)+"%, RSI "+fmt(sig.rsi14,0));
+    d.reasons.push_back("Volatility: ATM IV "+fmt(d.atmIv*100,1)+"% vs realized vol "+fmt(sig.realizedVol20*100,1)+"%, IV percentile proxy "+fmt(d.ivPercentile,0));
+    d.reasons.push_back("Option chain: skew "+fmt(d.skew*100,1)+" vol pts"+(d.putCallVolume>0?", put/call volume "+fmt(d.putCallVolume,2):", put/call flow unavailable from this source"));
+    d.reasons.push_back("Direction score "+fmt(direction,0)+" -> "+(d.view==View::Bullish?"Bullish":d.view==View::Bearish?"Bearish":d.view==View::BigMove?"Big move":"Range"));
+
+    r.view=d.view; r.target=d.target; r.ivPercentile=d.ivPercentile;
+    return recommend(r,chain,limit);
+}
 double expiryPayoff(const Recommendation& rec,double terminalSpot){
     double v=-rec.netDebit/100.0;
     for(auto const& l:rec.legs) v+=l.quantity*intrinsic(l.quote,terminalSpot);
@@ -134,7 +188,7 @@ std::vector<Recommendation> recommend(const Request& r,const std::vector<OptionQ
     std::vector<Recommendation> out;
     auto add=[&](std::string name,std::vector<Leg> legs){
         auto rec=build(r,std::move(name),std::move(legs));
-        if(rec.contracts>=1 && rec.netDebit>0){ score(r,rec); out.push_back(std::move(rec)); }
+        if(rec.contracts>=1 && rec.netDebit>0 && rec.spreadCost<=0.60*rec.maxLoss){ score(r,rec); out.push_back(std::move(rec)); }
     };
     if(r.view==View::Bullish){
         for(auto const& a:q) if(a.type==OptionType::Call){
@@ -155,12 +209,12 @@ std::vector<Recommendation> recommend(const Request& r,const std::vector<OptionQ
     } else {
         // Defined-risk iron condor: long wings, short inner strikes.
         for(auto const& lp:q) if(lp.type==OptionType::Put)
-         for(auto const& sp:q) if(sp.type==OptionType::Put && sp.expiryDays==lp.expiryDays && sp.strike>lp.strike && sp.strike<r.spot)
-          for(auto const& sc:q) if(sc.type==OptionType::Call && sc.expiryDays==lp.expiryDays && sc.strike>r.spot)
-           for(auto const& lc:q) if(lc.type==OptionType::Call && lc.expiryDays==lp.expiryDays && lc.strike>sc.strike){
+         for(auto const& sp:q) if(sp.type==OptionType::Put && sp.expiryDays==lp.expiryDays && sp.strike>lp.strike && sp.strike<r.spot*0.975 && sp.strike-lp.strike>=r.spot*0.015)
+          for(auto const& sc:q) if(sc.type==OptionType::Call && sc.expiryDays==lp.expiryDays && sc.strike>r.spot*1.025)
+           for(auto const& lc:q) if(lc.type==OptionType::Call && lc.expiryDays==lp.expiryDays && lc.strike>sc.strike && lc.strike-sc.strike>=r.spot*0.015){
                auto rec=build(r,"Iron Condor",{{lp,1},{sp,-1},{sc,-1},{lc,1}});
                // build() sizes debit structures; condor is a credit, so handle separately.
-               if(rec.netDebit<0 && rec.maxLoss>0){
+               if(rec.netDebit<0 && rec.maxLoss>0 && rec.spreadCost<=0.60*rec.maxLoss){
                    rec.contracts=static_cast<int>(std::floor(r.maxLossBudget/rec.maxLoss));
                    if(rec.contracts>=1){ score(r,rec); out.push_back(std::move(rec)); }
                }

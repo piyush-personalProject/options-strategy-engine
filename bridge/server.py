@@ -8,6 +8,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 from tiger_adapter import configured as tiger_configured, fetch_live_chain
 from delayed_adapter import configured as delayed_configured, fetch_chain, fetch_stock_close
 from dolthub_adapter import fetch_chain as fetch_dolthub_chain
+from market_signal import fetch_signal
 
 ROOT = Path(__file__).resolve().parents[1]
 CANDIDATES = [ROOT/'build'/'ore_cli', ROOT/'build'/'Release'/'ore_cli.exe', ROOT/'build'/'ore_cli.exe', ROOT/'build'/'Debug'/'ore_cli.exe']
@@ -19,13 +20,37 @@ def run_engine(data):
     binary = exe()
     if binary is None:
         raise RuntimeError('Build first: cmake -S . -B build && cmake --build build --config Release')
-    lines = [f"ticker {data['ticker']}", f"spot {data['spot']}", f"view {data['view']}", f"horizon {data['horizonDays']}",
-             f"target {data['target']}", f"maxLoss {data['maxLossBudget']}", f"ivPercentile {data['ivPercentile']}",
+    lines = [f"ticker {data['ticker']}", f"spot {data['spot']}", f"view {data.get('view','bullish')}", f"horizon {data.get('horizonDays',30)}",
+             f"target {data.get('target',data['spot'])}", f"maxLoss {data.get('maxLossBudget',1000)}", f"ivPercentile {data.get('ivPercentile',50)}",
              f"risk {data.get('risk','balanced')}"]
+    if data.get('auto'):
+        sig=data['signal']
+        lines.append('auto')
+        lines.append('signal {return5d} {return20d} {sma20Distance} {sma50Distance} {rsi14} {realizedVol20} {volumeRatio} {flow}'.format(**sig,flow=1 if sig.get('flowAvailable',True) else 0))
     for q in data['chain']:
         lines.append('option {type} {expiryDays} {strike} {bid} {ask} {delta} {gamma} {vega} {theta} {iv} {volume} {openInterest}'.format(**q))
     out = subprocess.run([str(binary)], input='\n'.join(lines), text=True, capture_output=True, timeout=10, check=True)
     return json.loads(out.stdout)
+
+def auto_recommend(data):
+    ticker=data['ticker'].strip().upper(); horizon=int(data.get('horizonDays',30))
+    as_of=data.get('entryDate') or data.get('asOf') or None
+    if as_of:
+        source=data.get('source','dolthub')
+        fetch=fetch_dolthub_chain if source=='dolthub' else fetch_chain
+        entry=fetch(ticker,horizon,as_of=as_of)
+        flow_available=(source!='dolthub')
+    else:
+        live_source=data.get('liveSource','tiger')
+        entry=fetch_live_chain(ticker,horizon) if live_source=='tiger' else fetch_chain(ticker,horizon,as_of=None)
+        flow_available=True
+    signal=fetch_signal(ticker,as_of=as_of)
+    signal['flowAvailable']=flow_available
+    request={**data,'ticker':ticker,'spot':entry['spot'],'chain':entry['chain'],'auto':True,'signal':signal,
+             'horizonDays':horizon,'maxLossBudget':float(data.get('maxLossBudget',1000)),'risk':data.get('risk','balanced')}
+    result=run_engine(request)
+    return {**result,'spot':entry['spot'],'expiry':entry['expiry'],'source':entry['source'],
+            'asOf':as_of,'signal':signal,'chain':entry['chain']}
 
 def backtest(data):
     entry_date = data['entryDate']
@@ -39,7 +64,9 @@ def backtest(data):
     source = data.get('source','dolthub')
     fetch = fetch_dolthub_chain if source=='dolthub' else fetch_chain
     entry = fetch(data['ticker'], horizon, as_of=entry_date)
-    request = {**data, 'spot': entry['spot'], 'chain': entry['chain']}
+    signal = fetch_signal(data['ticker'], as_of=entry_date)
+    signal['flowAvailable'] = (source != 'dolthub')
+    request = {**data, 'spot': entry['spot'], 'chain': entry['chain'], 'auto': True, 'signal': signal}
     result = run_engine(request)
     if not result['recommendations']:
         return {'entry': entry, 'exitDate': exit_date, 'recommendations': [], 'backtest': []}
@@ -59,7 +86,7 @@ def backtest(data):
             'benchmarkType':'historical', 'entrySpot': entry['spot'], 'exitSpot': exit_spot, 'expiry': entry['expiry'],
             'daysHeld':(date.fromisoformat(exit_date)-date.fromisoformat(entry_date)).days,
             'underlyingMovePct':100*(exit_spot/entry['spot']-1),
-            'source': entry['source'], 'recommendations': evaluated,
+            'source': entry['source'], 'decision': result.get('decision'), 'signal': signal, 'recommendations': evaluated,
             'note': 'Historical recommendation frozen from entry-date chain, marked on benchmark date. Mid PnL optimistic; conservative PnL crosses bid/ask at entry and exit, plus fees.'}
 
 def evaluate(entry, result, exit_chain, exit_spot, fee_per_contract=0, mark_label='exit chain'):
@@ -99,7 +126,9 @@ def benchmark_live(data):
     source=data.get('source','dolthub'); live_source=data.get('liveSource','tiger')
     fetch=fetch_dolthub_chain if source=='dolthub' else fetch_chain
     entry=fetch(data['ticker'],horizon,as_of=entry_date)
-    result=run_engine({**data,'spot':entry['spot'],'chain':entry['chain']})
+    signal=fetch_signal(data['ticker'],as_of=entry_date)
+    signal['flowAvailable']=(source!='dolthub')
+    result=run_engine({**data,'spot':entry['spot'],'chain':entry['chain'],'auto':True,'signal':signal})
     if date.fromisoformat(entry['expiry']) < date.today():
         raise RuntimeError('Recommended expiry already passed; use historical backtest to expiry/exit date instead of live benchmark')
     if live_source=='tiger':
@@ -111,7 +140,7 @@ def benchmark_live(data):
         'exitSpot':live['spot'],'expiry':entry['expiry'],'source':entry['source'],'liveSource':live['source'],
         'daysHeld':(date.today()-date.fromisoformat(entry_date)).days,
         'underlyingMovePct':100*(live['spot']/entry['spot']-1),
-        'recommendations':evaluated,
+        'decision':result.get('decision'),'signal':signal,'recommendations':evaluated,
         'note':'Historical recommendation frozen from entry-date chain, marked against live/delayed chain for same expiry. Mid PnL is optimistic; conservative PnL buys entry at ask/bid and exits long legs at bid, short legs at ask, plus fees. Slippage beyond spread not included.'}
 
 
@@ -143,6 +172,8 @@ class H(BaseHTTPRequestHandler):
                 self.send_json(fetch_dolthub_chain(data['ticker'], int(data.get('horizonDays',30)), as_of=data.get('asOf')))
             elif self.path == '/api/delayed/chain':
                 self.send_json(fetch_chain(data['ticker'], int(data.get('horizonDays',30)), as_of=data.get('asOf') or None))
+            elif self.path == '/api/auto-recommend':
+                self.send_json(auto_recommend(data))
             elif self.path == '/api/benchmark':
                 self.send_json(benchmark(data))
             elif self.path == '/api/benchmark-live':
