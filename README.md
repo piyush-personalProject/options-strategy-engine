@@ -33,7 +33,7 @@ python bridge/server.py
 ```
 
 Open http://127.0.0.1:8765 in your browser. Stop the server with `Ctrl+C`.
-Expected tests: `17/17 checks passed` and 5 Python adapter tests.
+Expected tests: `16/16 checks passed` and 5 Python adapter tests.
 
 To update an existing Mac checkout:
 
@@ -92,12 +92,3 @@ expiry scenarios. IV percentile is now derived as an IV-vs-realized-vol proxy in
 Educational simulation only, not financial advice.
 
 
-## Greeks and delta-hedging logic
-
-- Delta: share-equivalent directional exposure. A strategy delta of +42 means it behaves like long 42 shares for a small spot move. Delta hedge is opposite: sell 42 shares. Delta of -35 means buy 35 shares.
-- Hedge shares = `-round(strategy delta)`. Hedge notional = `abs(hedge shares) x spot`.
-- Gamma: how fast delta changes per $1 spot move. Rebalance band shown in UI is `max(10 shares, abs(gamma) x spot x 1%)`, the approximate delta drift from a 1% spot move. High gamma means hedge becomes stale quickly.
-- Vega: PnL change per 1 volatility point. Long call/put/straddle/strangle usually long vega; vertical spreads lower vega; iron condor short vega.
-- Theta: PnL change per day. Long premium usually pays theta; iron condor collects theta but carries short-gamma risk.
-- Strategy selection: Bullish uses long call/bull call spread, Bearish uses long put/bear put spread, Big Move uses straddle/strangle, Range uses iron condor. High IV proxy favours spreads/condor over outright long premium; low IV proxy favours long premium.
-- Delta hedging is shown as a hedge instruction for each recommendation. It is not automatically executed and it does not remove gamma, vega, theta, gap or liquidity risk.
