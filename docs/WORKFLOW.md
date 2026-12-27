@@ -30,7 +30,7 @@ Optional inputs only:
    `cmake --build build -j`
 8. Run C++ tests:
    `./build/ore_tests`
-   Expected: `16/16 checks passed`
+   Expected: `17/17 checks passed`
 9. Create Python environment:
    `python3 -m venv .venv`
 10. Activate it:

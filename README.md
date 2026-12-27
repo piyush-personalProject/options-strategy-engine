@@ -33,7 +33,7 @@ python bridge/server.py
 ```
 
 Open http://127.0.0.1:8765 in your browser. Stop the server with `Ctrl+C`.
-Expected tests: `16/16 checks passed` and 5 Python adapter tests.
+Expected tests: `17/17 checks passed` and 5 Python adapter tests.
 
 To update an existing Mac checkout:
 
