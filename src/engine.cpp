@@ -161,6 +161,10 @@ void score(const Request& r,Recommendation& rec,const std::vector<double>& path=
     rec.vegaRegime=rec.totalVega>10?"Long vol":rec.totalVega<-10?"Short vol":"Vol neutral";
     rec.thetaRegime=rec.totalTheta<-5?"Paying theta":rec.totalTheta>5?"Collecting theta":"Theta neutral";
     rec.score=clamp(rec.payoffScore+rec.breakevenScore+rec.ivScore+rec.liquidityScore+rec.greeksScore+rec.costScore-expiryPenalty,0,100);
+    if(r.view==View::Bullish){ rec.strategyFamily="Bullish trend"; rec.exactStrategy="Trend-following bullish defined-risk "+rec.strategy; }
+    else if(r.view==View::Bearish){ rec.strategyFamily="Bearish trend"; rec.exactStrategy="Trend-following bearish defined-risk "+rec.strategy; }
+    else if(r.view==View::BigMove){ rec.strategyFamily="Big Move / long volatility"; rec.exactStrategy="Long-volatility defined-risk "+rec.strategy; }
+    else { rec.strategyFamily="Range / short volatility"; rec.exactStrategy="Range-bound short-volatility defined-risk "+rec.strategy; }
     simulateHedge(r,rec,path,hedgeCostPerShare);
     rec.reasons.push_back("Score "+fmt(rec.score,0)+"/100: payoff "+fmt(rec.payoffScore,0)+", breakeven "+fmt(rec.breakevenScore,0)+", IV "+fmt(rec.ivScore,0)+", liquidity "+fmt(rec.liquidityScore,0));
     if(spread && r.ivPercentile>=60) rec.reasons.push_back("Spread sells expensive IV instead of paying full premium");
@@ -205,13 +209,15 @@ std::vector<Recommendation> autoRecommend(Request r,const SignalMetrics& sig,
     d.ivPercentile=clamp(50+45*(volRatio-1),5,95);
     d.expectedMovePct=d.atmIv*std::sqrt(std::max(r.horizonDays,1)/365.0);
 
-    double direction=35*std::tanh(sig.return20d/0.08)
-                    +20*std::tanh(sig.sma20Distance/0.05)
-                    +15*std::tanh(sig.sma50Distance/0.08)
-                    +clamp((sig.rsi14-50)/3,-10,10);
-    if(d.putCallVolume>0) direction+=clamp((1-d.putCallVolume)*12,-12,12);
-    if(d.putCallOpenInterest>0) direction+=clamp((1-d.putCallOpenInterest)*6,-6,6);
-    direction-=clamp(d.skew*80,-8,8); // expensive downside puts = hedging/fear
+    d.directionReturn20=35*std::tanh(sig.return20d/0.08);
+    d.directionSma20=20*std::tanh(sig.sma20Distance/0.05);
+    d.directionSma50=15*std::tanh(sig.sma50Distance/0.08);
+    d.directionRsi=clamp((sig.rsi14-50)/3,-10,10);
+    d.directionFlow=0;
+    if(d.putCallVolume>0) d.directionFlow+=clamp((1-d.putCallVolume)*12,-12,12);
+    if(d.putCallOpenInterest>0) d.directionFlow+=clamp((1-d.putCallOpenInterest)*6,-6,6);
+    d.directionSkew=-clamp(d.skew*80,-8,8); // expensive downside puts = hedging/fear
+    double direction=d.directionReturn20+d.directionSma20+d.directionSma50+d.directionRsi+d.directionFlow+d.directionSkew;
     d.directionScore=direction;
 
     if(direction>=25) d.view=View::Bullish;
@@ -220,9 +226,13 @@ std::vector<Recommendation> autoRecommend(Request r,const SignalMetrics& sig,
     else d.view=View::Range;
     d.confidence=clamp(45+std::abs(direction)*0.55,45,92);
     double flowImbalance=d.putCallVolume>0?clamp(std::abs(std::log(d.putCallVolume)),0,1):0;
-    d.activityScore=clamp(30*clamp(std::abs(direction)/80,0,1)+20*clamp(std::abs(sig.return5d)/0.08,0,1)
-        +15*clamp((sig.volumeRatio-0.8)/1.2,0,1)+15*clamp(sig.realizedVol20/0.60,0,1)
-        +10*clamp(d.atmIv/0.60,0,1)+10*flowImbalance,0,100);
+    d.activityDirection=30*clamp(std::abs(direction)/80,0,1);
+    d.activityMove=20*clamp(std::abs(sig.return5d)/0.08,0,1);
+    d.activityVolume=15*clamp((sig.volumeRatio-0.8)/1.2,0,1);
+    d.activityRealizedVol=15*clamp(sig.realizedVol20/0.60,0,1);
+    d.activityIv=10*clamp(d.atmIv/0.60,0,1);
+    d.activityFlow=10*flowImbalance;
+    d.activityScore=clamp(d.activityDirection+d.activityMove+d.activityVolume+d.activityRealizedVol+d.activityIv+d.activityFlow,0,100);
     if(d.view==View::Bullish) d.target=r.spot*(1+std::max(0.03,d.expectedMovePct*0.8));
     else if(d.view==View::Bearish) d.target=r.spot*(1-std::max(0.03,d.expectedMovePct*0.8));
     else if(d.view==View::BigMove) d.target=r.spot*(1+d.expectedMovePct);

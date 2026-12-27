@@ -21,7 +21,7 @@ struct Leg { OptionQuote quote; int quantity; }; // +1 long, -1 short
 struct Scenario { double spot{}; double profit{}; }; // expiry profit per structure
 struct HedgeSimulation { std::string bandName; double bandShares{}; int trades{}; double hedgeCost{}; double hedgedPnl{}; double unhedgedPnl{}; double worstDailyPnl{}; double pnlStdDev{}; };
 struct Recommendation {
-    std::string strategy; std::vector<Leg> legs; int contracts{};
+    std::string strategy; std::string exactStrategy; std::string strategyFamily; std::vector<Leg> legs; int contracts{};
     double netDebit{}; double maxLoss{}; double maxProfit{}; bool unlimitedProfit{};
     std::vector<double> breakevens; double targetProfit{}; std::vector<Scenario> scenarios; double delta{}; double gamma{}; double vega{}; double theta{}; int hedgeShares{}; double hedgeNotional{}; double residualDelta{}; double rebalanceBandShares{}; double deltaDrift1Pct{}; double totalVega{}; double totalTheta{}; std::string vegaRegime; std::string thetaRegime;
     double spreadCost{}; double score{}; double payoffScore{}; double breakevenScore{}; double ivScore{};
@@ -36,6 +36,9 @@ struct AutoDecision {
     View view{View::Range}; double confidence{}; double directionScore{};
     double target{}; double ivPercentile{}; double atmIv{}; double skew{};
     double putCallVolume{}; double putCallOpenInterest{}; double expectedMovePct{}; double activityScore{};
+    double directionReturn20{}; double directionSma20{}; double directionSma50{}; double directionRsi{};
+    double directionFlow{}; double directionSkew{}; double activityDirection{}; double activityMove{};
+    double activityVolume{}; double activityRealizedVol{}; double activityIv{}; double activityFlow{};
     std::vector<std::string> reasons;
 };
 std::vector<Recommendation> recommend(const Request& request, const std::vector<OptionQuote>& chain, std::size_t limit = 3, const std::vector<double>& spotPath = {}, double hedgeCostPerShare = 0.01);

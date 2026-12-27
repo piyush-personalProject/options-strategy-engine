@@ -93,7 +93,7 @@ Makefile/Ninja generator.
 Expected:
 
 ```text
-23/23 checks passed
+25/25 checks passed
 ```
 
 ### 5. Create Python virtual environment
@@ -912,5 +912,20 @@ python -m unittest discover -s tests -p 'test_*.py' -v
 ```
 
 Expected:
-- C++: `23/23 checks passed`
+- C++: `25/25 checks passed`
 - Python: 5 tests passed
+
+
+## UI order and exact strategy details
+
+UI order is Scanner — Recommended Buys first, then Analyzer, Benchmark returns,
+Hedge Advisor, and manual override secondary. Scanner/Analyzer/Benchmark cards show
+exact strategy taxonomy, legs, Greeks, delta-hedge overlay, score legend, direction
+components, activity components and strategy-score breakup (payoff /25, breakeven
+/20, IV fit /15, liquidity /15, Greeks fit /15, cost/theta /10).
+
+Exact entry structures (7): Trend-following bullish defined-risk Long Call and Bull
+Call Spread; Trend-following bearish defined-risk Long Put and Bear Put Spread;
+Long-volatility defined-risk Long Straddle and Long Strangle; Range-bound
+short-volatility defined-risk Iron Condor. Delta hedge, gamma rebalance, vega/theta
+rules, hedge simulation and Hedge Advisor are separate Greeks/risk overlays.

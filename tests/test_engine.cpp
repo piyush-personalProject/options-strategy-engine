@@ -58,5 +58,7 @@ int main(){
     AutoDecision calmDecision; SignalMetrics calmSignal{0,0,0,0,50,0.15,1.0,true};
     autoRecommend(bull,calmSignal,chain,calmDecision);
     ok(upDecision.activityScore>calmDecision.activityScore && upDecision.activityScore<=100);
+    ok(!recs.empty() && recs[0].exactStrategy.find("defined-risk")!=std::string::npos);
+    ok(upDecision.directionReturn20!=0 && upDecision.activityDirection>0);
     std::cout<<checks<<"/"<<checks<<" checks passed\n";
 }

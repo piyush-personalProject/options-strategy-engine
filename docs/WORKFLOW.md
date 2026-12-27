@@ -30,7 +30,7 @@ Optional inputs only:
    `cmake --build build -j`
 8. Run C++ tests:
    `./build/ore_tests`
-   Expected: `23/23 checks passed`
+   Expected: `25/25 checks passed`
 9. Create Python environment:
    `python3 -m venv .venv`
 10. Activate it:
@@ -295,3 +295,18 @@ ranked by activity score with view, confidence, expected move, signal metrics
 and top structure. Activity is attention, not buy quality; click Open in
 Analyzer to confirm. Earnings calendar is not included yet. DoltHub historical
 scan can be slow on first load per ticker/date, then cached.
+
+
+## UI order and exact strategy details
+
+UI order is Scanner — Recommended Buys first, then Analyzer, Benchmark returns,
+Hedge Advisor, and manual override secondary. Scanner/Analyzer/Benchmark cards show
+exact strategy taxonomy, legs, Greeks, delta-hedge overlay, score legend, direction
+components, activity components and strategy-score breakup (payoff /25, breakeven
+/20, IV fit /15, liquidity /15, Greeks fit /15, cost/theta /10).
+
+Exact entry structures (7): Trend-following bullish defined-risk Long Call and Bull
+Call Spread; Trend-following bearish defined-risk Long Put and Bear Put Spread;
+Long-volatility defined-risk Long Straddle and Long Strangle; Range-bound
+short-volatility defined-risk Iron Condor. Delta hedge, gamma rebalance, vega/theta
+rules, hedge simulation and Hedge Advisor are separate Greeks/risk overlays.

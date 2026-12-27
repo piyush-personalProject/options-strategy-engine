@@ -57,19 +57,23 @@ int main(){
           <<",\"ivPercentile\":"<<num(decision.ivPercentile)<<",\"atmIv\":"<<num(decision.atmIv)
           <<",\"skew\":"<<num(decision.skew)<<",\"putCallVolume\":"<<num(decision.putCallVolume)
           <<",\"putCallOpenInterest\":"<<num(decision.putCallOpenInterest)
-          <<",\"expectedMovePct\":"<<num(decision.expectedMovePct)<<",\"activityScore\":"<<num(decision.activityScore)<<",\"reasons\":[";
+          <<",\"expectedMovePct\":"<<num(decision.expectedMovePct)<<",\"activityScore\":"<<num(decision.activityScore)
+          <<",\"directionComponents\":{\"return20\":"<<num(decision.directionReturn20)<<",\"sma20\":"<<num(decision.directionSma20)<<",\"sma50\":"<<num(decision.directionSma50)<<",\"rsi\":"<<num(decision.directionRsi)<<",\"flow\":"<<num(decision.directionFlow)<<",\"skew\":"<<num(decision.directionSkew)<<"}"
+          <<",\"activityComponents\":{\"direction\":"<<num(decision.activityDirection)<<",\"move5d\":"<<num(decision.activityMove)<<",\"volume\":"<<num(decision.activityVolume)<<",\"realizedVol\":"<<num(decision.activityRealizedVol)<<",\"atmIv\":"<<num(decision.activityIv)<<",\"flow\":"<<num(decision.activityFlow)<<"}"
+          <<",\"reasons\":[";
         for(size_t j=0;j<decision.reasons.size();j++){ if(j)std::cout<<","; std::cout<<"\""<<esc(decision.reasons[j])<<"\""; }
         std::cout<<"]}";
     }
     std::cout<<",\"recommendations\":[";
     for(size_t i=0;i<recs.size();i++){
         auto const& x=recs[i]; if(i)std::cout<<",";
-        std::cout<<"{\"strategy\":\""<<esc(x.strategy)<<"\",\"contracts\":"<<x.contracts
+        std::cout<<"{\"strategy\":\""<<esc(x.strategy)<<"\",\"exactStrategy\":\""<<esc(x.exactStrategy)<<"\",\"strategyFamily\":\""<<esc(x.strategyFamily)<<"\",\"contracts\":"<<x.contracts
           <<",\"netDebit\":"<<num(x.netDebit)<<",\"maxLoss\":"<<num(x.maxLoss)
           <<",\"maxProfit\":"<<num(x.maxProfit)<<",\"unlimitedProfit\":"<<(x.unlimitedProfit?"true":"false")
           <<",\"targetProfit\":"<<num(x.targetProfit)<<",\"scenarios\":["; 
         for(size_t j=0;j<x.scenarios.size();j++){ if(j)std::cout<<","; std::cout<<"{\"spot\":"<<num(x.scenarios[j].spot)<<",\"profit\":"<<num(x.scenarios[j].profit)<<"}"; }
-        std::cout<<"],\"score\":"<<num(x.score)<<",\"delta\":"<<num(x.delta)<<",\"gamma\":"<<num(x.gamma)
+        std::cout<<"],\"score\":"<<num(x.score)<<",\"scoreComponents\":{\"payoff\":"<<num(x.payoffScore)<<",\"breakeven\":"<<num(x.breakevenScore)<<",\"iv\":"<<num(x.ivScore)<<",\"liquidity\":"<<num(x.liquidityScore)<<",\"greeks\":"<<num(x.greeksScore)<<",\"cost\":"<<num(x.costScore)<<"}"
+          <<",\"spreadCost\":"<<num(x.spreadCost)<<",\"delta\":"<<num(x.delta)<<",\"gamma\":"<<num(x.gamma)
           <<",\"vega\":"<<num(x.vega)<<",\"theta\":"<<num(x.theta)<<",\"hedgeShares\":"<<x.hedgeShares<<",\"hedgeNotional\":"<<num(x.hedgeNotional)<<",\"residualDelta\":"<<num(x.residualDelta)<<",\"rebalanceBandShares\":"<<num(x.rebalanceBandShares)<<",\"deltaDrift1Pct\":"<<num(x.deltaDrift1Pct)<<",\"totalVega\":"<<num(x.totalVega)<<",\"totalTheta\":"<<num(x.totalTheta)<<",\"vegaRegime\":\""<<esc(x.vegaRegime)<<"\",\"thetaRegime\":\""<<esc(x.thetaRegime)<<"\""<<",\"breakevens\":[";
         for(size_t j=0;j<x.breakevens.size();j++){ if(j)std::cout<<","; std::cout<<num(x.breakevens[j]); }
         std::cout<<"],\"legs\":[";
