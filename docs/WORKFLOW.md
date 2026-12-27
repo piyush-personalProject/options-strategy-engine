@@ -30,7 +30,7 @@ Optional inputs only:
    `cmake --build build -j`
 8. Run C++ tests:
    `./build/ore_tests`
-   Expected: `20/20 checks passed`
+   Expected: `22/22 checks passed`
 9. Create Python environment:
    `python3 -m venv .venv`
 10. Activate it:
@@ -269,3 +269,16 @@ unwind. Output per strategy: hedged PnL, unhedged PnL, trades, hedge cost,
 worst daily PnL and daily PnL standard deviation. This shows gamma scalping
 versus theta paid and the cost of tighter rebalancing. It is a model replay,
 not actual historical option fills.
+
+
+## Hedge Advisor (Phase 5)
+
+Existing-position mode accepts current spot and portfolio Greeks: delta in
+shares, gamma per $1, vega $/vol point, theta $/day, plus delta band, vega
+limit, theta limit and transaction-cost bps. C++ returns ranked actions:
+delta hedge shares outside band, reduce gamma/tighten rebalance when 1% spot
+move changes delta by at least 25 shares, reduce long/short vega above limit
+(approx contracts at $20 vega each), roll/close or reduce theta bleed above
+limit, or do nothing within limits. Each action shows quantity, reason,
+severity, estimated share-hedge cost, Greeks before/after and scenario PnL at
+spot -5%, -2%, +2%, +5% using delta/gamma approximation.

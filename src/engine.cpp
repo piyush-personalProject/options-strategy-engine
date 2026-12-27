@@ -293,4 +293,50 @@ std::vector<Recommendation> recommend(const Request& r,const std::vector<OptionQ
     }
     return picked;
 }
+std::vector<HedgeAdvice> hedgeAdvisor(const PortfolioGreeks& g,const HedgeLimits& lim){
+    std::vector<HedgeAdvice> out;
+    auto scenarios=[&](const PortfolioGreeks& x){
+        std::vector<Scenario> v;
+        for(double f:{-0.05,-0.02,0.02,0.05}){ double ds=g.spot*f; v.push_back({g.spot+ds,x.delta*ds+0.5*x.gamma*ds*ds}); }
+        return v;
+    };
+    if(std::abs(g.delta)>lim.deltaBand){
+        HedgeAdvice a; a.action=g.delta>0?"Sell shares (delta hedge)":"Buy shares (delta hedge)";
+        a.quantity=std::abs(std::llround(g.delta)); a.unit="shares";
+        a.reason="Portfolio delta "+fmt(g.delta,0)+" is outside ±"+fmt(lim.deltaBand,0)+" band";
+        a.severity=std::abs(g.delta)/std::max(lim.deltaBand,1.0);
+        a.estimatedCost=a.quantity*g.spot*lim.costBps/10000.0; a.before=g; a.after=g; a.after.delta=g.delta-std::llround(g.delta);
+        a.scenarios=scenarios(a.after); out.push_back(a);
+    }
+    double drift=std::abs(g.gamma*g.spot*0.01);
+    if(drift>=25){
+        double reducePct=100*(1-25/drift);
+        HedgeAdvice a; a.action="Reduce gamma / tighten rebalance band"; a.quantity=reducePct; a.unit="% position reduction to reach 25-share drift";
+        a.reason="1% spot move changes delta by "+fmt(drift,0)+" shares; hedge becomes stale quickly";
+        a.severity=drift/25; a.before=g; a.after=g; a.after.gamma=g.gamma*25/drift; a.after.delta=g.delta*(1-reducePct/100);
+        a.after.vega=g.vega*(1-reducePct/100); a.after.theta=g.theta*(1-reducePct/100); a.scenarios=scenarios(a.after); out.push_back(a);
+    }
+    if(std::abs(g.vega)>lim.vegaLimit){
+        double excess=std::abs(g.vega)-lim.vegaLimit;
+        HedgeAdvice a; a.action=g.vega>0?"Sell options / reduce long vega":"Buy options / reduce short vega";
+        a.quantity=std::ceil(excess/20.0); a.unit="approx contracts at $20 vega each";
+        a.reason="Vega $"+fmt(g.vega,0)+"/vol pt exceeds ±$"+fmt(lim.vegaLimit,0)+" limit";
+        a.severity=std::abs(g.vega)/std::max(lim.vegaLimit,1.0); a.before=g; a.after=g;
+        a.after.vega=g.vega>0?lim.vegaLimit:-lim.vegaLimit; a.scenarios=scenarios(a.after); out.push_back(a);
+    }
+    if(g.theta<-lim.thetaLimit){
+        double reducePct=100*(1-lim.thetaLimit/std::abs(g.theta));
+        HedgeAdvice a; a.action="Roll or close / reduce theta bleed"; a.quantity=reducePct; a.unit="% position reduction to reach theta limit";
+        a.reason="Theta $"+fmt(g.theta,0)+"/day exceeds -$"+fmt(lim.thetaLimit,0)+"/day limit";
+        a.severity=std::abs(g.theta)/std::max(lim.thetaLimit,1.0); a.before=g; a.after=g;
+        double keep=1-reducePct/100; a.after.delta*=keep; a.after.gamma*=keep; a.after.vega*=keep; a.after.theta=-lim.thetaLimit;
+        a.scenarios=scenarios(a.after); out.push_back(a);
+    }
+    if(out.empty()){
+        HedgeAdvice a; a.action="Do nothing"; a.quantity=0; a.unit=""; a.reason="Delta, gamma drift, vega and theta are within limits";
+        a.severity=0; a.before=g; a.after=g; a.scenarios=scenarios(g); out.push_back(a);
+    }
+    std::sort(out.begin(),out.end(),[](auto const& a,auto const& b){return a.severity>b.severity;});
+    return out;
+}
 }

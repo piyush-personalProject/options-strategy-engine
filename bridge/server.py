@@ -35,6 +35,14 @@ def run_engine(data):
     out = subprocess.run([str(binary)], input='\n'.join(lines), text=True, capture_output=True, timeout=10, check=True)
     return json.loads(out.stdout)
 
+def hedge_advice(data):
+    binary=exe()
+    if binary is None: raise RuntimeError('Build first')
+    lines=['hedge',f"portfolio {data['spot']} {data['delta']} {data['gamma']} {data['vega']} {data['theta']}",
+           f"limits {data.get('deltaBand',100)} {data.get('vegaLimit',700)} {data.get('thetaLimit',250)} {data.get('costBps',5)}"]
+    out=subprocess.run([str(binary)],input='\n'.join(lines),text=True,capture_output=True,timeout=10,check=True)
+    return json.loads(out.stdout)
+
 def auto_recommend(data):
     ticker=data['ticker'].strip().upper(); horizon=int(data.get('horizonDays',30))
     as_of=data.get('entryDate') or data.get('asOf') or None
@@ -185,6 +193,8 @@ class H(BaseHTTPRequestHandler):
                 self.send_json(benchmark_live(data))
             elif self.path == '/api/backtest':
                 self.send_json(backtest(data))
+            elif self.path == '/api/hedge-advice':
+                self.send_json(hedge_advice(data))
             elif self.path == '/api/recommend':
                 self.send_json(run_engine(data))
             else:

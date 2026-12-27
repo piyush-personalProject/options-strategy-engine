@@ -51,5 +51,9 @@ int main(){
     ok(!recs[0].vegaRegime.empty() && !recs[0].thetaRegime.empty() && recs[0].totalVega==recs[0].vega*recs[0].contracts && recs[0].totalTheta==recs[0].theta*recs[0].contracts);
     auto sims=recommend(bull,chain,3,{180,185,178,190,182,195,188,200});
     ok(!sims.empty() && sims[0].hedgeSimulations.size()==3 && sims[0].hedgeSimulations[0].trades>=sims[0].hedgeSimulations[2].trades && sims[0].hedgeSimulations[1].hedgeCost>=0);
+    auto advice=hedgeAdvisor({100,420,18,950,-310},{100,700,250,5});
+    ok(advice.size()==3 && advice[0].quantity==420 && advice[0].after.delta==0);
+    auto calm=hedgeAdvisor({100,20,1,100,-20},{100,700,250,5});
+    ok(calm.size()==1 && calm[0].action=="Do nothing");
     std::cout<<checks<<"/"<<checks<<" checks passed\n";
 }

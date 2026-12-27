@@ -42,5 +42,9 @@ std::vector<Recommendation> recommend(const Request& request, const std::vector<
 std::vector<Recommendation> autoRecommend(Request request, const SignalMetrics& signal,
                                           const std::vector<OptionQuote>& chain, AutoDecision& decision,
                                           std::size_t limit = 3, const std::vector<double>& spotPath = {}, double hedgeCostPerShare = 0.01);
+struct PortfolioGreeks { double spot{}; double delta{}; double gamma{}; double vega{}; double theta{}; };
+struct HedgeLimits { double deltaBand{100}; double vegaLimit{700}; double thetaLimit{250}; double costBps{5}; };
+struct HedgeAdvice { std::string action; double quantity{}; std::string unit; std::string reason; double severity{}; double estimatedCost{}; PortfolioGreeks before; PortfolioGreeks after; std::vector<Scenario> scenarios; };
+std::vector<HedgeAdvice> hedgeAdvisor(const PortfolioGreeks& g,const HedgeLimits& limits);
 double expiryPayoff(const Recommendation& rec, double terminalSpot); // per structure, dollars
 }

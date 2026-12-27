@@ -33,7 +33,7 @@ python bridge/server.py
 ```
 
 Open http://127.0.0.1:8765 in your browser. Stop the server with `Ctrl+C`.
-Expected tests: `20/20 checks passed` and 5 Python adapter tests.
+Expected tests: `22/22 checks passed` and 5 Python adapter tests.
 
 To update an existing Mac checkout:
 
@@ -138,3 +138,16 @@ unwind. Output per strategy: hedged PnL, unhedged PnL, trades, hedge cost,
 worst daily PnL and daily PnL standard deviation. This shows gamma scalping
 versus theta paid and the cost of tighter rebalancing. It is a model replay,
 not actual historical option fills.
+
+
+## Hedge Advisor (Phase 5)
+
+Existing-position mode accepts current spot and portfolio Greeks: delta in
+shares, gamma per $1, vega $/vol point, theta $/day, plus delta band, vega
+limit, theta limit and transaction-cost bps. C++ returns ranked actions:
+delta hedge shares outside band, reduce gamma/tighten rebalance when 1% spot
+move changes delta by at least 25 shares, reduce long/short vega above limit
+(approx contracts at $20 vega each), roll/close or reduce theta bleed above
+limit, or do nothing within limits. Each action shows quantity, reason,
+severity, estimated share-hedge cost, Greeks before/after and scenario PnL at
+spot -5%, -2%, +2%, +5% using delta/gamma approximation.
