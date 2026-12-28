@@ -929,3 +929,11 @@ Call Spread; Trend-following bearish defined-risk Long Put and Bear Put Spread;
 Long-volatility defined-risk Long Straddle and Long Strangle; Range-bound
 short-volatility defined-risk Iron Condor. Delta hedge, gamma rebalance, vega/theta
 rules, hedge simulation and Hedge Advisor are separate Greeks/risk overlays.
+
+## Cohort benchmark
+
+Step 4b repeats the same frozen #1 recommendation over tickers × weekly entry dates and marks each sample after a fixed holding window in trading days. Entry recommendation uses only entry-date EOD chain plus underlying history up to entry date. Benchmark marks use same expiry/strikes on benchmark EOD chain. Headline result is Conservative PnL: entry buys at ask/sells at bid, exit long legs at bid/short legs at ask, minus fees. Mid PnL is shown only for comparison.
+
+Default proposed first run: AAPL, NVDA, MSFT, AMZN, META, GOOGL, TSLA, AMD, SPY, QQQ × 12 weekly entry dates, +5 trading days. DoltHub first load per ticker/date can take about 1 minute, then cached, so start small to verify before full cohort.
+
+Report includes samples, skipped count/reasons, conservative win rate, average/median/worst Conservative PnL, score-bucket calibration, and breakdown by view/strategy. Limits: EOD marks not intraday fills, DoltHub community data with volume/OI unavailable, past cohort does not prove future profit, heuristic confidence is not win probability.

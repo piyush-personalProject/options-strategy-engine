@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Local bridge: serves UI, calls C++ engine, Tiger live and MarketData delayed/historical adapters."""
-import json, subprocess, sys
+import json, statistics, subprocess, sys
 from datetime import date, timedelta
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
@@ -182,6 +182,72 @@ def benchmark(data):
         return backtest(data)
     return benchmark_live(data)
 
+def add_trading_days(start, days):
+    d=date.fromisoformat(start); added=0
+    while added<days:
+        d+=timedelta(days=1)
+        if d.weekday()<5: added+=1
+    return d.isoformat()
+
+def summarize_cohort(samples, skipped):
+    def agg(rows):
+        if not rows: return {'n':0}
+        cons=[r['conservativePnl'] for r in rows]
+        return {'n':len(rows),'winRatePct':100*sum(1 for x in cons if x>0)/len(rows),
+                'avgConservativePnl':statistics.mean(cons),'medianConservativePnl':statistics.median(cons),
+                'worstConservativePnl':min(cons),'bestConservativePnl':max(cons),
+                'avgMidPnl':statistics.mean([r['pnl'] for r in rows]),
+                'avgConservativeReturnPct':statistics.mean([r['conservativeReturnOnMaxLossPct'] for r in rows])}
+    buckets={}
+    for label,lo,hi in [('<60',0,60),('60-70',60,70),('70-80',70,80),('80+',80,1000)]:
+        buckets[label]=agg([r for r in samples if lo<=r['score']<hi])
+    by_view={}; by_strategy={}
+    for r in samples:
+        by_view.setdefault(r['view'],[]).append(r); by_strategy.setdefault(r['strategy'],[]).append(r)
+    return {'summary':agg(samples),'skipped':len(skipped),'scoreBuckets':buckets,
+            'byView':{k:agg(v) for k,v in by_view.items()},
+            'byStrategy':{k:agg(v) for k,v in by_strategy.items()}}
+
+def cohort(data):
+    tickers=[]
+    for raw in str(data.get('tickers','AAPL,NVDA,MSFT,AMZN,META,GOOGL,TSLA,AMD,SPY,QQQ')).replace(',',' ').split():
+        t=raw.strip().upper()
+        if t and t not in tickers: tickers.append(t)
+    if not tickers: raise ValueError('Enter at least one ticker')
+    if len(tickers)>20: raise ValueError('Cohort supports up to 20 tickers')
+    holding=int(data.get('holdingTradingDays',5))
+    if holding<1 or holding>30: raise ValueError('Holding trading days must be 1-30')
+    entry_dates=data.get('entryDates') or []
+    if not entry_dates:
+        latest=data.get('latestEntryDate') or '2026-12-16'; count=int(data.get('entryCount',12))
+        if count<1 or count>52: raise ValueError('Entry count must be 1-52')
+        base=date.fromisoformat(latest)
+        entry_dates=[(base-timedelta(days=7*i)).isoformat() for i in reversed(range(count))]
+    samples=[]; skipped=[]
+    for ticker in tickers:
+        for entry_date in entry_dates:
+            benchmark_date=add_trading_days(entry_date,holding)
+            try:
+                result=backtest({**data,'ticker':ticker,'entryDate':entry_date,'benchmarkDate':benchmark_date})
+                if not result['recommendations']:
+                    skipped.append({'ticker':ticker,'entryDate':entry_date,'benchmarkDate':benchmark_date,'reason':'No recommendation passed filters'}); continue
+                rec=result['recommendations'][0]; decision=result.get('decision') or {}
+                samples.append({'ticker':ticker,'entryDate':entry_date,'benchmarkDate':benchmark_date,
+                    'view':decision.get('view'),'confidence':decision.get('confidence'),'directionScore':decision.get('directionScore'),
+                    'activityScore':decision.get('activityScore'),'strategy':rec.get('strategy'),'exactStrategy':rec.get('exactStrategy'),
+                    'score':rec.get('score'),'scoreComponents':rec.get('scoreComponents'),'contracts':rec.get('contracts'),
+                    'netDebit':rec.get('netDebit'),'maxLoss':rec.get('contracts',1)*rec.get('maxLoss',0),
+                    'pnl':rec.get('pnl'),'conservativePnl':rec.get('conservativePnl'),
+                    'returnOnMaxLossPct':rec.get('returnOnMaxLossPct'),
+                    'conservativeReturnOnMaxLossPct':rec.get('conservativeReturnOnMaxLossPct'),
+                    'legs':rec.get('legs'),'exitMarks':rec.get('exitMarks')})
+            except Exception as exc:
+                skipped.append({'ticker':ticker,'entryDate':entry_date,'benchmarkDate':benchmark_date,'reason':str(exc)})
+    return {'tickers':tickers,'entryDates':entry_dates,'holdingTradingDays':holding,
+            'samples':samples,'skippedSamples':skipped,**summarize_cohort(samples,skipped),
+            'note':'Cohort: frozen #1 recommendation per ticker/entry date, marked +holding trading days. Conservative PnL crosses bid/ask both ways minus fees and is headline. EOD marks, not intraday fills. Past cohort does not prove future profit.'}
+
+
 class H(BaseHTTPRequestHandler):
     def send_json(self, obj, code=200):
         body = json.dumps(obj).encode(); self.send_response(code)
@@ -209,6 +275,8 @@ class H(BaseHTTPRequestHandler):
                 self.send_json(auto_recommend(data))
             elif self.path == '/api/scanner':
                 self.send_json(scanner(data))
+            elif self.path == '/api/cohort':
+                self.send_json(cohort(data))
             elif self.path == '/api/benchmark':
                 self.send_json(benchmark(data))
             elif self.path == '/api/benchmark-live':
