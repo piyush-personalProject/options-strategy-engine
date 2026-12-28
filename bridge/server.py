@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Local bridge: serves UI, calls C++ engine, Tiger live and MarketData delayed/historical adapters."""
-import json, statistics, subprocess, sys
+import json, statistics, subprocess, sys, threading, uuid
 from datetime import date, timedelta
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
@@ -208,7 +208,7 @@ def summarize_cohort(samples, skipped):
             'byView':{k:agg(v) for k,v in by_view.items()},
             'byStrategy':{k:agg(v) for k,v in by_strategy.items()}}
 
-def cohort(data):
+def cohort(data, progress=None):
     tickers=[]
     for raw in str(data.get('tickers','AAPL,NVDA,MSFT,AMZN,META,GOOGL,TSLA,AMD,SPY,QQQ')).replace(',',' ').split():
         t=raw.strip().upper()
@@ -223,10 +223,11 @@ def cohort(data):
         if count<1 or count>52: raise ValueError('Entry count must be 1-52')
         base=date.fromisoformat(latest)
         entry_dates=[(base-timedelta(days=7*i)).isoformat() for i in reversed(range(count))]
-    samples=[]; skipped=[]
+    samples=[]; skipped=[]; total=len(tickers)*len(entry_dates); done=0
     for ticker in tickers:
         for entry_date in entry_dates:
-            benchmark_date=add_trading_days(entry_date,holding)
+            benchmark_date=add_trading_days(entry_date,holding); done+=1
+            if progress: progress(done,total,ticker,entry_date,benchmark_date)
             try:
                 result=backtest({**data,'ticker':ticker,'entryDate':entry_date,'benchmarkDate':benchmark_date})
                 if not result['recommendations']:
@@ -248,6 +249,21 @@ def cohort(data):
             'note':'Cohort: frozen #1 recommendation per ticker/entry date, marked +holding trading days. Conservative PnL crosses bid/ask both ways minus fees and is headline. EOD marks, not intraday fills. Past cohort does not prove future profit.'}
 
 
+COHORT_JOBS={}
+def cohort_start(data):
+    job_id=str(uuid.uuid4())
+    COHORT_JOBS[job_id]={'status':'running','done':0,'total':0,'message':'Starting cohort…','result':None,'error':None}
+    def progress(done,total,ticker,entry_date,benchmark_date):
+        COHORT_JOBS[job_id].update({'done':done,'total':total,'message':f'Sample {done}/{total} · {ticker} entry {entry_date} → benchmark {benchmark_date}'})
+    def run():
+        try:
+            result=cohort(data,progress=progress)
+            COHORT_JOBS[job_id].update({'status':'done','result':result,'message':'Cohort complete'})
+        except Exception as exc:
+            COHORT_JOBS[job_id].update({'status':'error','error':str(exc),'message':'Cohort failed'})
+    threading.Thread(target=run,daemon=True).start()
+    return {'jobId':job_id,'status':'running'}
+
 class H(BaseHTTPRequestHandler):
     def send_json(self, obj, code=200):
         body = json.dumps(obj).encode(); self.send_response(code)
@@ -255,7 +271,11 @@ class H(BaseHTTPRequestHandler):
     def read_json(self):
         return json.loads(self.rfile.read(int(self.headers.get('Content-Length',0))))
     def do_GET(self):
-        if self.path == '/api/status':
+        if self.path.startswith('/api/cohort/status'):
+            from urllib.parse import urlparse,parse_qs
+            job_id=parse_qs(urlparse(self.path).query).get('id',[''])[0]
+            self.send_json(COHORT_JOBS.get(job_id,{'status':'error','error':'Unknown cohort job'}))
+        elif self.path == '/api/status':
             self.send_json({'tigerConfigured': tiger_configured(), 'delayedConfigured': delayed_configured()})
         elif self.path in ('/','/index.html'):
             body = (ROOT/'ui'/'index.html').read_bytes(); self.send_response(200)
@@ -275,6 +295,8 @@ class H(BaseHTTPRequestHandler):
                 self.send_json(auto_recommend(data))
             elif self.path == '/api/scanner':
                 self.send_json(scanner(data))
+            elif self.path == '/api/cohort/start':
+                self.send_json(cohort_start(data))
             elif self.path == '/api/cohort':
                 self.send_json(cohort(data))
             elif self.path == '/api/benchmark':

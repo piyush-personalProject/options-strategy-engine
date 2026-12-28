@@ -36,12 +36,12 @@ table{width:100%;border-collapse:collapse;font-size:13px}th,td{padding:5px;borde
 <th>Type</th><th>DTE</th><th>Strike</th><th>Bid</th><th>Ask</th><th>Delta</th><th>Gamma</th><th>Vega</th><th>Theta</th><th>IV</th><th>Volume</th><th>OI</th><th></th>
 </tr></thead><tbody id="chain"></tbody></table></div><p><button onclick="addRow()">Add option</button></p></details></section>
 <section class="card" id="cohortSection"><h2>Step 4b · Cohort benchmark</h2><p class="muted">Same frozen #1 recommendation repeated over tickers × entry dates. Exit after fixed holding trading days. Conservative PnL crosses bid/ask both ways minus fees and is headline. One sample proves plumbing; cohort tests score calibration.</p><div class="grid">
-<label>Cohort tickers<input id="cohortTickers" value="AAPL,NVDA,MSFT,AMZN,META,GOOGL,TSLA,AMD,SPY,QQQ"></label>
-<label>Latest entry date<input id="cohortLatestEntry" type="date" value="2026-12-16"></label>
-<label>Weekly entry count<input id="cohortEntryCount" type="number" value="12"></label>
-<label>Holding trading days<input id="cohortHolding" type="number" value="5"></label></div>
-<p class="warn">First DoltHub load per ticker/date can take about 1 minute; 10×12 cohort is long first run, then cached. Start small to verify.</p>
-<p class="actions"><button onclick="runCohort()">Run cohort benchmark</button></p><div id="cohortOut"></div></section>
+<label>Cohort tickers<input id="cohortTickers" value="AAPL,NVDA"></label>
+<label>Latest entry date<input id="cohortLatestEntry" type="date" value="2026-12-22"></label>
+<label>Weekly entry count<input id="cohortEntryCount" type="number" value="1"></label>
+<label>Holding trading days<input id="cohortHolding" type="number" value="1"></label></div>
+<p class="warn" id="cohortEstimate"></p>
+<p class="actions"><button onclick="runCohort()">Run cohort benchmark</button><button id="cohortCancel" onclick="cancelCohort()" disabled>Cancel cohort</button></p><div id="cohortOut"></div></section>
 <section class="card" id="hedgeSection"><h2>Step 5 · Hedge Advisor — existing position</h2><p class="muted">Enter current portfolio Greeks. Delta in shares, gamma per $1, vega $/vol point, theta $/day.</p><div class="grid">
 <label>Spot<input id="hSpot" type="number" value="100"></label><label>Delta<input id="hDelta" type="number" value="420"></label>
 <label>Gamma<input id="hGamma" type="number" step="any" value="18"></label><label>Vega<input id="hVega" type="number" value="950"></label>
@@ -62,7 +62,7 @@ function addRow(v=['call',45,180,1,1.1,.5,.018,.18,-.1,.42,1000,5000]){
  `<td><button onclick="this.closest('tr').remove()">×</button></td>`;
  document.getElementById('chain').appendChild(tr);
 }
-preset.forEach(addRow); updateSettingsSummary();
+preset.forEach(addRow); updateSettingsSummary(); setTimeout(updateCohortEstimate,0);
 let loadingCount=0,loaderTimer=null,loaderStart=0,activeButton=null,activeButtonText='',activeStatus=null;
 document.addEventListener('click',e=>{const b=e.target.closest('button'); if(b) activeButton=b;},true);
 function loaderMessage(url){
@@ -274,12 +274,33 @@ async function runBenchmark(){
    <details><summary>Entry legs → Benchmark marks</summary><p>${x.exitMarks.map(m=>`${m.action} ${m.strike} ${m.type}: entry mid $${m.entryMid.toFixed(2)} → benchmark $${m.exitMark.toFixed(2)} (${m.method})`).join('<br>')}</p></details><p class="actions"><button onclick="useAsExistingPosition('benchmark',${i})">Use as existing position in Hedge Advisor</button></p></section>`).join('');
  }catch(e){out.innerHTML=`<p class="warn">${e.message}</p>`;}
 }
+let cohortAbort=null,cohortPoll=null;
+function updateCohortEstimate(){
+ const tickers=val('cohortTickers').split(',').map(x=>x.trim()).filter(Boolean).length;
+ const entries=+val('cohortEntryCount')||0; const samples=tickers*entries;
+ cohortEstimate.textContent=`Estimated samples: ${tickers} tickers × ${entries} entries = ${samples} samples, up to ${samples*2} chain loads. ${samples>10?'Warning: first DoltHub run may take many minutes; cached dates are fast.':'Small run.'}`;
+}
+['cohortTickers','cohortEntryCount','cohortLatestEntry','cohortHolding'].forEach(id=>document.addEventListener('input',e=>{if(e.target.id===id)updateCohortEstimate();}));
+function cancelCohort(){if(cohortAbort)cohortAbort.abort(); if(cohortPoll)clearInterval(cohortPoll); cohortOut.innerHTML='<p class="warn">Cohort cancelled in browser. Server job may finish in background; cached chains remain.</p>'; cohortCancel.disabled=true;}
 async function runCohort(){
- const out=document.getElementById('cohortOut'); out.innerHTML='<p>Running cohort…</p>';
+ const out=document.getElementById('cohortOut'); out.innerHTML='<p>Starting cohort…</p>'; cohortCancel.disabled=false;
  try{
   const body={tickers:val('cohortTickers'),latestEntryDate:val('cohortLatestEntry'),entryCount:+val('cohortEntryCount'),holdingTradingDays:+val('cohortHolding'),horizonDays:+val('horizonDays'),maxLossBudget:+val('maxLossBudget'),risk:val('risk'),feePerContract:+val('feePerContract'),source:val('backtestSource')};
-  const r=await fetch('/api/cohort',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
-  const data=await r.json(); if(data.error) throw new Error(data.error);
+  cohortAbort=new AbortController();
+  const r=await fetch('/api/cohort/start',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal:cohortAbort.signal});
+  const started=await r.json(); if(started.error) throw new Error(started.error);
+  const data=await new Promise((resolve,reject)=>{
+    cohortPoll=setInterval(async()=>{
+      try{
+        const sr=await nativeFetch('/api/cohort/status?id='+encodeURIComponent(started.jobId));
+        const st=await sr.json();
+        out.innerHTML=`<p><span class="spinner" style="display:inline-block;vertical-align:middle;margin-right:8px"></span><b>${st.message||'Running cohort…'}</b></p><p class="muted">Progress ${st.done||0}/${st.total||0}. DoltHub first load per ticker/date can take about 1 minute, then cached.</p>`;
+        if(st.status==='done'){clearInterval(cohortPoll);resolve(st.result);}
+        if(st.status==='error'){clearInterval(cohortPoll);reject(new Error(st.error||'Cohort failed'));}
+      }catch(e){clearInterval(cohortPoll);reject(e);}
+    },1000);
+  });
+  cohortCancel.disabled=true;
   const s=data.summary;
   out.innerHTML=`<p><span class="chip">Samples ${s.n||0}</span><span class="chip">Skipped ${data.skipped}</span><span class="chip ${s.avgConservativePnl>=0?'good':'bad'}">Avg Conservative PnL $${(s.avgConservativePnl||0).toFixed(0)}</span><span class="chip">Win rate ${(s.winRatePct||0).toFixed(0)}%</span><span class="chip bad">Worst $${(s.worstConservativePnl||0).toFixed(0)}</span></p>
   <p class="muted">${data.note}</p>
@@ -289,7 +310,7 @@ async function runCohort(){
   ${data.samples.map(x=>`<tr><td>${x.ticker}</td><td>${x.entryDate}</td><td>${x.benchmarkDate}</td><td>${x.view}</td><td>${x.exactStrategy||x.strategy}</td><td>${x.score.toFixed(0)}</td><td>$${x.pnl.toFixed(0)}</td><td>$${x.conservativePnl.toFixed(0)}</td><td>${x.conservativeReturnOnMaxLossPct.toFixed(1)}%</td></tr>`).join('')}
   </tbody></table></div>
   ${data.skippedSamples.length?`<details><summary>Skipped samples (${data.skippedSamples.length})</summary><p>${data.skippedSamples.map(x=>`${x.ticker} ${x.entryDate}→${x.benchmarkDate}: ${x.reason}`).join('<br>')}</p></details>`:''}`;
- }catch(e){out.innerHTML=`<p class="warn">${e.message}</p>`;}
+ }catch(e){cohortCancel.disabled=true; out.innerHTML=`<p class="warn">${e.message}</p>`;}
 }
 async function run(){
  const chain=[...document.querySelectorAll('#chain tr')].map(tr=>{const c=tr.querySelectorAll('select,input');
